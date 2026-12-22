@@ -7,7 +7,7 @@ Les numéros suivent le principe `MAJEUR.MINEUR.CORRECTIF` :
 
 Le suffixe `-beta` indique une version de test.
 
-## 2.4.0 — à publier
+## 2.4.0 — 22/12/2026
 
 - Codes-barres : chaque variante peut porter le code du fournisseur (scanné une fois pour
   l'attribuer) ou, à défaut, un code interne à 8 chiffres (EAN-8) généré par l'outil
