@@ -14,15 +14,21 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 import threading
+import time
+import unicodedata
 import urllib.error
 import urllib.request
 import uuid
 from decimal import Decimal
+from difflib import SequenceMatcher
 
 from django.conf import settings
 from django.core.cache import cache
+from django.core.mail import mail_admins
 from django.db import connection, transaction
+from django.utils import timezone
 
 from .models import ORDRE_TAILLES, CommandeShopify, EvenementShopify, Modele, Reference, Taille, Vente
 
@@ -96,8 +102,8 @@ def _verifier_erreurs(resultat, action):
         raise ErreurShopify(f"{action} : " + "; ".join(e.get("message", "") for e in erreurs))
 
 
-def journaliser(sens, action, statut, message="", webhook_id=""):
-    return EvenementShopify.objects.create(sens=sens, action=action, statut=statut, message=message[:2000],
+def journaliser(sens, action, statut, message="", webhook_id="", limite=2000):
+    return EvenementShopify.objects.create(sens=sens, action=action, statut=statut, message=message[:limite],
                                            webhook_id=webhook_id)
 
 
@@ -307,18 +313,16 @@ def _produit_de(client, variante):
     return produit
 
 
-def creer_produits_manquants(client=None):
-    """Crée en brouillon dans Shopify les modèles dont aucune variante n'y existe encore,
-    avec tailles, couleurs, prix, SKU et quantités. Renvoie le nombre de produits créés."""
-    client = client or ClientShopify()
-    toutes = list(Reference.objects.select_related("modele", "couleur"))
-    lier_variantes(toutes, client, verifier=True)
-    emplacement = _emplacement(client)
+def _candidats_a_creer(toutes):
+    """Modèles à créer dans Shopify (aucune variante liée, au moins une pièce en stock), avec
+    leurs variantes actives, et liste des produits déjà présents à qui il manque des variantes."""
     par_modele = {}
     for v in toutes:
         par_modele.setdefault(v.modele, []).append(v)
-    crees, incomplets = 0, []
+    candidats, incomplets = [], []
     for modele, toutes_vs in par_modele.items():
+        if modele is None:
+            continue
         vs = [v for v in toutes_vs if v.active]
         if len(vs) > 1:
             # Ancienne variante « taille unique » vide d'un modèle décliné en tailles/couleurs : inutile.
@@ -334,6 +338,48 @@ def creer_produits_manquants(client=None):
         if not any(v.quantite for v in vs):
             continue  # modèle épuisé : inutile de le mettre en ligne
         vs.sort(key=lambda v: (ORDRE_TAILLES.get(v.taille, 99), v.couleur.nom if v.couleur else ""))
+        candidats.append((modele, vs))
+    candidats.sort(key=lambda c: c[0].nom.lower())
+    return candidats, incomplets
+
+
+def preparer_creation(client=None):
+    """Aperçu de « Créer les produits manquants » : rien n'est créé. Pour chaque modèle à créer,
+    les produits du site au nom proche (souvent le même article, mis en ligne sous un autre nom
+    ou avec d'autres SKU) ; et les variantes en ligne qu'aucun SKU ne relie à l'outil."""
+    client = client or ClientShopify()
+    catalogue = lire_catalogue(client)
+    toutes = list(Reference.objects.select_related("modele", "couleur", "modele__categorie"))
+    _relier_depuis_catalogue(catalogue, toutes)
+    candidats, incomplets = _candidats_a_creer(toutes)
+    produits = {}
+    for n in catalogue:
+        produits.setdefault(n["product"]["id"], n["product"])
+    titres = [(p["title"], p["status"]) for p in produits.values()]
+    return {
+        "candidats": [{"modele": m, "variantes": vs, "pieces": sum(v.quantite for v in vs),
+                       "proches": [f"{t} ({STATUTS_FR.get(s, s)})" for t, s in titres if noms_proches(m.nom, t)]}
+                      for m, vs in candidats],
+        "incomplets": incomplets,
+        "non_relies": _variantes_non_reliees(catalogue, {v.sku.strip().upper() for v in toutes if v.sku}),
+    }
+
+
+def creer_produits_manquants(client=None, modele_ids=None):
+    """Crée en brouillon dans Shopify les modèles dont aucune variante n'y existe encore,
+    avec tailles, couleurs, prix, SKU et quantités. Avec modele_ids, seulement ces modèles-là
+    (ceux cochés sur la page d'aperçu). Renvoie le nombre de produits créés et le nombre de
+    produits déjà présents à compléter."""
+    client = client or ClientShopify()
+    toutes = list(Reference.objects.select_related("modele", "couleur", "modele__categorie"))
+    lier_variantes(toutes, client, verifier=True)
+    candidats, incomplets = _candidats_a_creer(toutes)
+    if modele_ids is not None:
+        voulus = {int(i) for i in modele_ids}
+        candidats = [c for c in candidats if c[0].pk in voulus]
+    emplacement = _emplacement(client) if candidats else None
+    crees = 0
+    for modele, vs in candidats:
         tailles = list(dict.fromkeys(v.get_taille_display() for v in vs))
         couleurs = list(dict.fromkeys(v.couleur.nom for v in vs if v.couleur))
         options = [{"name": "Taille", "values": [{"name": t} for t in tailles]}]
@@ -371,8 +417,7 @@ def creer_produits_manquants(client=None):
                     f"{modele} ({len(vs)} variante(s)), en brouillon")
     if incomplets:
         journaliser(EvenementShopify.Sens.ENVOI, "Variantes absentes de Shopify", EvenementShopify.Statut.IGNORE,
-                    "Produits déjà dans Shopify, variantes à ajouter dans Shopify avec le même SKU (ou supprimer le "
-                    "produit dans Shopify puis recliquer sur « Créer les produits manquants ») — " + " ; ".join(incomplets))
+                    "Produits déjà dans Shopify, variantes à ajouter dans Shopify avec le même SKU — " + " ; ".join(incomplets))
     return crees, len(incomplets)
 
 
@@ -387,9 +432,9 @@ def resynchroniser_tout(client=None):
     journaliser(EvenementShopify.Sens.ENVOI, "Renvoi complet", EvenementShopify.Statut.OK, "Stock et prix renvoyés.")
 
 
-def lancer_en_arriere_plan(fonction):
-    """Lance une opération longue (renvoi complet) sans faire attendre la page. Renvoie False
-    quand elle a été faite tout de suite (tests)."""
+def lancer_en_arriere_plan(fonction, action="Renvoi complet"):
+    """Lance une opération longue (renvoi complet, contrôle) sans faire attendre la page.
+    Renvoie False quand elle a été faite tout de suite (tests)."""
     if not settings.SHOPIFY_EN_ARRIERE_PLAN:
         fonction()
         return False
@@ -399,7 +444,7 @@ def lancer_en_arriere_plan(fonction):
             fonction()
         except Exception as e:  # noqa: BLE001
             journal.exception("Opération Shopify en arrière-plan")
-            journaliser(EvenementShopify.Sens.ENVOI, "Renvoi complet", EvenementShopify.Statut.ERREUR, str(e))
+            journaliser(EvenementShopify.Sens.ENVOI, action, EvenementShopify.Statut.ERREUR, str(e))
         finally:
             connection.close()
 
@@ -459,6 +504,204 @@ def signaler_stock(*reference_ids):
 
 def signaler_prix(modele_id):
     _signaler(prix=[modele_id])
+
+
+# --- Contrôle des écarts entre l'outil et Shopify ----------------------------------------------------
+
+ACTION_CONTROLE = "Contrôle des écarts"
+STATUTS_FR = {"ACTIVE": "en ligne", "DRAFT": "brouillon", "ARCHIVED": "archivé"}
+Q_CATALOGUE = """query Catalogue($apres: String) {
+  productVariants(first: 250, after: $apres) {
+    nodes { id sku displayName inventoryQuantity inventoryItem { id tracked } product { id title status } }
+    pageInfo { hasNextPage endCursor }
+  }
+}"""
+Q_QUANTITES = """query Quantites($ids: [ID!]!) { nodes(ids: $ids) { ... on ProductVariant { id inventoryQuantity } } }"""
+MOTS_VIDES = {"a", "au", "aux", "avec", "d", "de", "des", "du", "en", "et", "l", "la", "le", "les", "un", "une"}
+
+
+def lire_catalogue(client):
+    """Toutes les variantes de la boutique Shopify (tous statuts), page par page."""
+    noeuds, apres = [], None
+    while True:
+        page = client.graphql(Q_CATALOGUE, {"apres": apres})["productVariants"]
+        noeuds += page["nodes"]
+        if not page["pageInfo"]["hasNextPage"]:
+            return noeuds
+        apres = page["pageInfo"]["endCursor"]
+
+
+def _mots(texte):
+    texte = unicodedata.normalize("NFD", (texte or "").lower())
+    texte = "".join(c for c in texte if not unicodedata.combining(c))
+    return [m[:-1] if len(m) > 3 and m.endswith(("s", "x")) else m
+            for m in re.findall(r"[a-z0-9]+", texte) if m not in MOTS_VIDES]
+
+
+def noms_proches(nom, titre):
+    """Deux désignations qui désignent sans doute le même article : « Pantalon Velour » et
+    « Pantalon en velours », « Echarpe » et « Écharpe imprimée », « Leopard cuir petit » et
+    « Petit porte-monnaie léopard ». Accents, pluriels et petits mots ne comptent pas."""
+    a, b = _mots(nom), _mots(titre)
+    if not a or not b:
+        return False
+    ja, jb = "".join(a), "".join(b)
+    if ja == jb or SequenceMatcher(None, ja, jb).ratio() >= 0.85:
+        return True
+    if len(ja) >= 5 and len(jb) >= 5 and (ja in jb or jb in ja):
+        return True
+    communs = set(a) & set(b)
+    return len(communs) >= 2 and len(communs) >= min(len(set(a)), len(set(b))) / 2
+
+
+def _relier_depuis_catalogue(catalogue, variantes):
+    """Met à jour les liens (variante, article de stock, produit) des variantes de l'outil d'après
+    le catalogue Shopify, par SKU. Renvoie {variante: nœud Shopify} pour les SKU présents une
+    seule fois, et la liste des SKU présents plusieurs fois."""
+    par_sku = {}
+    for n in catalogue:
+        sku = (n.get("sku") or "").strip().upper()
+        if sku:
+            par_sku.setdefault(sku, []).append(n)
+    trouves, doublons = {}, []
+    for v in variantes:
+        noeuds = par_sku.get((v.sku or "").strip().upper(), []) if v.sku else []
+        if len(noeuds) > 1:
+            doublons.append((v, noeuds))
+            continue
+        ids = (noeuds[0]["id"], noeuds[0]["inventoryItem"]["id"]) if noeuds else ("", "")
+        if ids != (v.shopify_variant_id, v.shopify_inventory_item_id):
+            v.shopify_variant_id, v.shopify_inventory_item_id = ids
+            Reference.objects.filter(pk=v.pk).update(shopify_variant_id=ids[0], shopify_inventory_item_id=ids[1])
+        if noeuds:
+            trouves[v] = noeuds[0]
+            produit = noeuds[0]["product"]["id"]
+            if v.modele_id and v.modele.shopify_product_id != produit:
+                Modele.objects.filter(pk=v.modele_id).update(shopify_product_id=produit)
+                v.modele.shopify_product_id = produit
+    return trouves, doublons
+
+
+def _variantes_non_reliees(catalogue, skus_outil):
+    """Variantes en ligne qu'aucun SKU ne relie à l'outil : une commande dessus serait refusée."""
+    lignes = []
+    for n in catalogue:
+        if n["product"]["status"] != "ACTIVE":
+            continue
+        sku = (n.get("sku") or "").strip()
+        if not sku:
+            lignes.append(f"« {n['displayName']} » est en ligne sans SKU")
+        elif sku.upper() not in skus_outil:
+            lignes.append(f"« {n['displayName']} » est en ligne avec le SKU {sku}, inconnu de l'outil")
+    return lignes
+
+
+def controler_ecarts(client=None, delai_confirmation=None):
+    """Compare toute la boutique Shopify à l'outil, qui fait foi :
+    - les quantités différentes sont corrigées dans Shopify (après une seconde lecture, pour ne
+      pas prendre une commande en cours de traitement pour un écart) ;
+    - ce que l'outil ne peut pas corriger seul est signalé : variantes en ligne sans SKU ou avec un
+      SKU inconnu (une commande serait refusée), SKU en double, stock non suivi, articles en stock
+      dans l'outil mais absents du site.
+    Le résultat est noté dans le journal et, s'il y a quelque chose, envoyé aux administrateurs.
+    Renvoie (corrections, alertes)."""
+    client = client or ClientShopify()
+    catalogue = lire_catalogue(client)
+    variantes = list(Reference.objects.select_related("modele").exclude(sku__isnull=True).exclude(sku=""))
+    trouves, doublons = _relier_depuis_catalogue(catalogue, variantes)
+
+    alertes = _variantes_non_reliees(catalogue, {v.sku.strip().upper() for v in variantes})
+    for v, noeuds in doublons:
+        alertes.append(f"Le SKU {v.sku} ({v}) est porté par {len(noeuds)} variantes du site ("
+                       + ", ".join(f"« {n['displayName']} »" for n in noeuds) + ") : n'en garder qu'une")
+    en_double = {v.pk for v, _ in doublons}
+    ecarts = []
+    for v in variantes:
+        n = trouves.get(v)
+        if n is None:
+            if v.active and v.quantite > 0 and v.pk not in en_double:
+                alertes.append(f"{v} : {v.quantite} en stock dans l'outil, absent du site (SKU {v.sku})")
+        elif not n["inventoryItem"]["tracked"]:
+            alertes.append(f"« {n['displayName']} » : le suivi du stock est désactivé dans Shopify")
+        elif n["inventoryQuantity"] != v.quantite:
+            ecarts.append((v, n))
+
+    corrections = _corriger_ecarts(client, ecarts, delai_confirmation)
+    _rendre_compte_du_controle(len(catalogue), corrections, alertes)
+    return corrections, alertes
+
+
+def _corriger_ecarts(client, ecarts, delai):
+    """Remet dans Shopify la quantité de l'outil. Avec un délai, relit d'abord Shopify et l'outil :
+    seuls les écarts toujours là sont corrigés."""
+    if not ecarts:
+        return []
+    delai = settings.SHOPIFY_DELAI_CONFIRMATION if delai is None else delai
+    if delai:
+        time.sleep(delai)
+        ids = [n["id"] for _, n in ecarts]
+        sur_le_site = {}
+        for i in range(0, len(ids), 100):
+            for n in client.graphql(Q_QUANTITES, {"ids": ids[i:i + 100]})["nodes"]:
+                if n:
+                    sur_le_site[n["id"]] = n["inventoryQuantity"]
+        dans_l_outil = dict(Reference.objects.filter(pk__in=[v.pk for v, _ in ecarts]).values_list("pk", "quantite"))
+        confirmes = []
+        for v, n in ecarts:
+            site, outil = sur_le_site.get(n["id"]), dans_l_outil.get(v.pk)
+            if site is not None and outil is not None and site != outil:
+                v.quantite = outil
+                confirmes.append((v, site))
+    else:
+        confirmes = [(v, n["inventoryQuantity"]) for v, n in ecarts]
+    if not confirmes:
+        return []
+    a_envoyer = [v for v, _ in confirmes]
+    emplacement = _emplacement(client)
+    for i in range(0, len(a_envoyer), TAILLE_LOT):
+        _envoyer_quantites(client, emplacement, a_envoyer[i:i + TAILLE_LOT])
+    Reference.objects.filter(pk__in=[v.pk for v in a_envoyer]).update(shopify_a_synchroniser=False)
+    mettre_a_jour_statuts({v.modele_id for v in a_envoyer if v.modele_id}, client)
+    return [f"{v} : {site} sur le site, remis à {v.quantite} comme dans l'outil" for v, site in confirmes]
+
+
+def _rendre_compte_du_controle(nb_variantes, corrections, alertes):
+    lignes = [f"{nb_variantes} variante(s) du site comparée(s) à l'outil."]
+    if corrections:
+        lignes.append(f"{len(corrections)} quantité(s) corrigée(s) sur le site :")
+        lignes += [f"- {c}" for c in corrections]
+    if alertes:
+        lignes.append(f"{len(alertes)} point(s) à régler à la main :")
+        lignes += [f"- {a}" for a in alertes]
+    if not (corrections or alertes):
+        lignes.append("Aucun écart : le site affiche exactement le stock de l'outil.")
+    texte = "\n".join(lignes)
+    journaliser(EvenementShopify.Sens.ENVOI, ACTION_CONTROLE,
+                EvenementShopify.Statut.ERREUR if alertes else EvenementShopify.Statut.OK, texte, limite=20000)
+    if corrections or alertes:
+        sujet = (f"Shopify : {len(alertes)} point(s) à régler" if alertes
+                 else f"Shopify : {len(corrections)} quantité(s) corrigée(s)")
+        mail_admins(sujet, texte + "\n\nDétail : Administration → Shopify.", fail_silently=True)
+
+
+def controle_quotidien_si_du():
+    """Lance le contrôle des écarts du jour s'il n'a pas encore eu lieu. Appelé à chaque page
+    vue par un compte connecté : ne coûte qu'une lecture du cache le reste de la journée."""
+    if not (settings.SHOPIFY_CONTROLE_QUOTIDIEN and ClientShopify.actif()):
+        return False
+    jour = timezone.localdate().isoformat()
+    if cache.get("shopify_controle_fait") == jour:
+        return False
+    cache.set("shopify_controle_fait", jour, 26 * 3600)
+    debut = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+    with transaction.atomic():
+        # Le journal évite de lancer deux fois le contrôle du jour (plusieurs processus du serveur).
+        if EvenementShopify.objects.select_for_update().filter(action=ACTION_CONTROLE, date__gte=debut).exists():
+            return False
+        journaliser(EvenementShopify.Sens.ENVOI, ACTION_CONTROLE, EvenementShopify.Statut.IGNORE,
+                    "Contrôle quotidien lancé (résultat dans une à deux minutes).")
+    lancer_en_arriere_plan(controler_ecarts, ACTION_CONTROLE)
+    return True
 
 
 # --- Notifications reçues de Shopify (webhooks) ------------------------------------------------------
@@ -582,6 +825,11 @@ def recevoir_notification(sujet, webhook_id, donnees):
         journal.exception("Notification Shopify %s", sujet)
         message, statut = f"Erreur de traitement : {e}", EvenementShopify.Statut.ERREUR
     journaliser(EvenementShopify.Sens.RECEPTION, action, statut, message, webhook_id)
+    if statut == EvenementShopify.Statut.ERREUR:
+        # Une commande en ligne que l'outil n'a pas pu enregistrer (article à 0, SKU inconnu…) :
+        # à régler sans attendre, la cliente a payé.
+        mail_admins(f"Shopify : {action.lower()} à vérifier", message + "\n\nDétail : Administration → Shopify.",
+                    fail_silently=True)
 
 
 # --- Abonnement aux notifications --------------------------------------------------------------------

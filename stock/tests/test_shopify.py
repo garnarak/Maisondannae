@@ -18,7 +18,7 @@ SECRET = "secret-de-test"
 CONFIG = dict(
     SHOPIFY_SHOP="boutique-test.myshopify.com", SHOPIFY_ACCESS_TOKEN="", SHOPIFY_CLIENT_ID="id",
     SHOPIFY_CLIENT_SECRET=SECRET, SHOPIFY_WEBHOOK_SECRET=SECRET, SHOPIFY_LOCATION_ID="",
-    SHOPIFY_EN_ARRIERE_PLAN=False,
+    SHOPIFY_EN_ARRIERE_PLAN=False, SHOPIFY_CONTROLE_QUOTIDIEN=False, SHOPIFY_DELAI_CONFIRMATION=0,
 )
 
 
@@ -32,12 +32,28 @@ class FausseBoutique:
         self.abonnements = []
         self.ancienne_api = False
         self.statuts = {}  # produit -> ACTIVE / DRAFT / ARCHIVED
+        self.titres = {}  # produit -> titre
+        self.sans_sku = []  # variantes en ligne sans SKU : {"id", "nom", "product", "quantite"}
 
-    def ajouter(self, sku, produit="gid://shopify/Product/1", statut="ACTIVE"):
+    def ajouter(self, sku, produit="gid://shopify/Product/1", statut="ACTIVE", titre="Robe portefeuille", suivi=True):
         self.statuts.setdefault(produit, statut)
-        n = len(self.variantes) + 1
+        self.titres.setdefault(produit, titre)
+        n = len(self.variantes) + len(self.sans_sku) + 1
         self.variantes[sku] = {"id": f"gid://shopify/ProductVariant/{n}", "inventory": f"gid://shopify/InventoryItem/{n}",
-                               "product": produit, "price": None, "quantite": None}
+                               "product": produit, "price": None, "quantite": None, "suivi": suivi}
+
+    def ajouter_sans_sku(self, nom, produit, titre, quantite=1, statut="ACTIVE"):
+        self.statuts.setdefault(produit, statut)
+        self.titres.setdefault(produit, titre)
+        n = len(self.variantes) + len(self.sans_sku) + 1
+        self.sans_sku.append({"id": f"gid://shopify/ProductVariant/{n}", "inventory": f"gid://shopify/InventoryItem/{n}",
+                              "nom": nom, "product": produit, "quantite": quantite})
+
+    def _noeud(self, sku, x, nom=None):
+        produit = x["product"]
+        return {"id": x["id"], "sku": sku, "displayName": f"{self.titres.get(produit, '')} - {nom or sku}",
+                "inventoryQuantity": x["quantite"] or 0, "inventoryItem": {"id": x["inventory"], "tracked": x.get("suivi", True)},
+                "product": {"id": produit, "title": self.titres.get(produit, ""), "status": self.statuts.get(produit, "ACTIVE")}}
 
     def noms(self):
         return [r["nom"] for r in self.requetes]
@@ -85,6 +101,14 @@ class FausseBoutique:
         elif nom == "Statut":
             self.statuts[v["product"]["id"]] = v["product"]["status"]
             data = {"productUpdate": {"userErrors": []}}
+        elif nom == "Catalogue":
+            noeuds = [self._noeud(sku, x) for sku, x in self.variantes.items()]
+            noeuds += [self._noeud(None, x, x["nom"]) for x in self.sans_sku]
+            data = {"productVariants": {"nodes": noeuds, "pageInfo": {"hasNextPage": False, "endCursor": None}}}
+        elif nom == "Quantites":
+            par_id = {x["id"]: x for x in self.variantes.values()}
+            data = {"nodes": [{"id": i, "inventoryQuantity": par_id[i]["quantite"] or 0} if i in par_id else None
+                              for i in v["ids"]]}
         elif nom == "Abonnements":
             data = {"webhookSubscriptions": {"nodes": [{"id": "x", "topic": t, "uri": u} for t, u in self.abonnements]}}
         elif nom == "Abonner":
