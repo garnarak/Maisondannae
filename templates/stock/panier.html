@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Panier{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <h1>Panier</h1>
+  {% if lignes %}<form method="post" action="{% url 'panier_vider' %}" onsubmit="return confirm('Vider le panier ? Aucune vente ne sera enregistrée.')">{% csrf_token %}<button class="danger">Vider</button></form>{% endif %}
+</div>
+
+<form method="post" action="{% url 'panier_code' %}" class="scan" data-ajout>{% csrf_token %}
+  <input type="search" name="code" id="code-panier" autofocus autocomplete="off" aria-label="Scanner ou rechercher un article" placeholder="Scannez, ou tapez un nom…">
+  <button>Ajouter</button>
+</form>
+<button type="button" class="{% if not lignes %}primary {% endif %}block bouton-camera" data-camera="code-panier">Scanner avec l'appareil photo</button>
+
+{% if lignes %}
+<ul class="panier">
+  {% for l in lignes %}
+  <li class="card{% if l.manque %} manque{% endif %}">
+    <div class="panier-article">
+      <span class="designation">{{ l.ref.modele.nom }}</span>
+      {% if not l.ref.est_unique %}<span class="variante">{{ l.ref.libelle_variante }}</span>{% endif %}
+      {% if l.manque %}<span class="error">{% if l.disponible %}Plus que {{ l.disponible }} en stock : réduisez la quantité.{% else %}Plus en stock : retirez cet article.{% endif %}</span>{% endif %}
+    </div>
+    <div class="panier-prix"><strong>{{ l.total|floatformat:"2g" }} €</strong>
+      {% if l.remise_pct or l.quantite > 1 %}<small class="muted">{% if l.quantite > 1 %}{{ l.quantite }} × {% endif %}{{ l.prix|floatformat:"2g" }} €{% if l.remise_pct %} <s>{{ l.ref.prix_vente|floatformat:"2g" }} €</s>{% endif %}</small>{% endif %}</div>
+    <form method="post" action="{% url 'panier_ligne' l.ref.pk %}" class="panier-reglages">{% csrf_token %}
+      <input type="number" name="quantite" value="{{ l.quantite }}" min="1" max="{{ l.disponible }}" inputmode="numeric" aria-label="Quantité, {{ l.ref.designation }}" onchange="this.form.submit()">
+      <select name="remise_pct" aria-label="Solde, {{ l.ref.designation }}" onchange="this.form.submit()">
+        <option value="0">Prix normal</option>
+        {% for pct in remises %}<option value="{{ pct }}" {% if pct == l.remise_pct %}selected{% endif %}>−{{ pct }} %</option>{% endfor %}
+      </select>
+      <button name="retirer" value="1" formnovalidate>Retirer</button>
+    </form>
+  </li>
+  {% endfor %}
+</ul>
+
+<section class="card panier-total">
+  {% if lignes|length > 1 %}
+  <form method="post" action="{% url 'panier_solde' %}">{% csrf_token %}
+    <label>Même solde pour tout le panier
+      <select name="remise_pct" onchange="this.form.submit()">
+        <option value="" selected>Choisir…</option><option value="0">Prix normal</option>
+        {% for pct in remises %}<option value="{{ pct }}">−{{ pct }} %</option>{% endfor %}
+      </select></label>
+  </form>
+  {% endif %}
+  <p><span>Total · {{ pieces }} article{{ pieces|pluralize }}</span><strong>{{ total|floatformat:"2g" }} €</strong></p>
+  {% if manque %}<div class="msg msg-error">Corrigez les articles signalés avant d'encaisser.</div>
+  {% else %}<a class="button primary block" href="{% url 'panier_paiement' %}">Valider le panier</a>{% endif %}
+</section>
+{% else %}
+<p class="muted scan-aide">Le panier est vide. Scannez le premier article de la cliente.</p>
+{% endif %}
+{% include "stock/_camera.html" %}
+{% endblock %}

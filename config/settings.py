@@ -56,6 +56,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "stock.context_processors.app_version",
+                "stock.context_processors.pieces_au_panier",
             ],
         },
     },

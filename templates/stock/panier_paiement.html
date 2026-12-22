@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Paiement du panier{% endblock %}
+{% block content %}
+<p><a href="{% url 'panier' %}">← Revenir au panier</a></p>
+<div class="card narrow paiement">
+  <h1>Paiement</h1>
+  <p>{% for l in lignes %}{{ l.quantite }} × {{ l.ref.designation }}{% if l.remise_pct %} <span class="badge">−{{ l.remise_pct }} %</span>{% endif %}{% if not forloop.last %}<br>{% endif %}{% endfor %}</p>
+  <p class="total">Total : <strong>{{ total|floatformat:"2g" }} €</strong></p>
+  {% if erreur %}<div class="msg msg-error" role="alert">{{ erreur }}</div>{% endif %}
+
+  <form method="post">{% csrf_token %}
+    <input type="hidden" name="jeton" value="{{ jeton }}">
+    <input type="hidden" name="total" value="{{ total|stringformat:'s' }}">
+    <div class="choix-paiement">
+      <button class="primary" name="paiement" value="especes">Espèces · {{ total|floatformat:"2g" }} €</button>
+      <button class="primary" name="paiement" value="cb">Carte bancaire</button>
+    </div>
+  </form>
+
+  <form method="post" class="mixte">{% csrf_token %}
+    <input type="hidden" name="jeton" value="{{ jeton }}">
+    <input type="hidden" name="total" value="{{ total|stringformat:'s' }}">
+    <h2>Espèces + carte bancaire</h2>
+    <label>Montant payé en espèces (€)
+      <input type="number" name="montant_especes" step="0.01" min="0.01" value="{{ montant_especes }}" inputmode="decimal" required>
+    </label>
+    <small class="muted">Le reste du total est payé par carte bancaire.</small>
+    <button class="block" name="paiement" value="mixte">Valider espèces + CB</button>
+  </form>
+</div>
+{% endblock %}

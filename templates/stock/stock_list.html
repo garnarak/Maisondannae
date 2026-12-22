@@ -56,6 +56,7 @@
             {% for pct, prix in ref.prix_soldes %}<option value="{{ pct }}">−{{ pct }} % · {{ prix|floatformat:"2g" }} €</option>{% endfor %}
           </select>
           <button class="primary" title="Vente en boutique" {% if ref.quantite == 0 %}disabled{% endif %}>Vendre</button>
+          <button formaction="{% url 'panier_ajouter' ref.pk %}" title="Ajouter au panier" aria-label="Ajouter au panier" {% if ref.quantite == 0 %}disabled{% endif %}>+ Panier</button>
         </form>
       </td>
       <td class="actions">

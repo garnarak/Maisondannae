@@ -1,0 +1,8 @@
+{% load static %}
+<dialog id="camera" class="camera" aria-label="Scanner avec l'appareil photo">
+  <video playsinline muted></video>
+  <div class="camera-cadre"></div>
+  <p data-info role="status"></p>
+  <button type="button" data-fermer>Fermer</button>
+</dialog>
+<script src="{% static 'js/camera.js' %}" data-scanner="{% url 'scanner' %}" data-zxing="{% static 'js/zxing/zxing_reader.js' %}" data-wasm="{% static 'js/zxing/zxing_reader.wasm' %}"></script>

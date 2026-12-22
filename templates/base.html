@@ -27,6 +27,7 @@
     <nav>
       <a href="{% url 'stock_list' %}" {% if request.resolver_match.url_name == 'stock_list' %}aria-current="page"{% endif %}>Stock</a>
       <a href="{% url 'scanner' %}" {% if request.resolver_match.url_name == 'scanner' %}aria-current="page"{% endif %}>Scanner</a>
+      <a href="{% url 'panier' %}" {% if request.resolver_match.url_name in 'panier panier_paiement' %}aria-current="page"{% endif %}>Panier{% if pieces_au_panier %} <span class="pastille-panier">{{ pieces_au_panier }}</span>{% endif %}</a>
       <a href="{% url 'etiquettes' %}" {% if request.resolver_match.url_name == 'etiquettes' %}aria-current="page"{% endif %}>Étiquettes</a>
       <a href="{% url 'ventes' %}" {% if request.resolver_match.url_name in 'ventes mes_ventes ventes_vendeuse ventes_en_ligne' %}aria-current="page"{% endif %}>Ventes</a>
       {% if user.is_admin %}

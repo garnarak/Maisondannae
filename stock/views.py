@@ -9,14 +9,14 @@ from django.db.models import Case, Count, DecimalField, ExpressionWrapper, F, Ma
 from django.db.models.functions import TruncMonth
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.utils.http import urlencode
+from django.utils.http import url_has_allowed_host_and_scheme, urlencode
 from django.utils import formats, timezone
 from django.utils.html import format_html
 from django.views.decorators.http import require_POST
 
-from . import codes, services
+from . import codes, panier, services
 from .forms import AjustementForm, ModeleForm, PaiementForm, RecuperationForm, VariantesForm, VenteForm
-from .models import FOND_DE_CAISSE, ORDRE_TAILLES, SEUIL_STOCK_FAIBLE, Categorie, Modele, Taille, RecuperationEspeces, Reference, User, Vente, prix_remise
+from .models import FOND_DE_CAISSE, ORDRE_TAILLES, REMISES, SEUIL_STOCK_FAIBLE, Categorie, Modele, Taille, RecuperationEspeces, Reference, User, Vente, prix_remise
 
 MONEY = DecimalField(max_digits=14, decimal_places=2)
 CA = ExpressionWrapper(F("prix_unitaire") * F("quantite"), output_field=MONEY)
@@ -296,6 +296,114 @@ def code_barres(request, pk):
     return redirect(f"{reverse('scanner')}?{urlencode({'q': ref.sku})}")
 
 
+def _apres_ajout(request, ref, ajoutees, demandees):
+    if ajoutees:
+        messages.success(request, format_html(
+            '{} × {} ajouté au panier. <a href="{}">Voir le panier</a>', ajoutees, ref, reverse("panier")))
+    if ajoutees < demandees:
+        messages.error(request, f"« {ref} » : seulement {ref.quantite if ref.active else 0} en stock, panier compris.")
+
+
+@login_required
+def panier_voir(request):
+    return render(request, "stock/panier.html", panier.contenu(request.session))
+
+
+@login_required
+@require_POST
+def panier_ajouter(request, pk):
+    ref = get_object_or_404(Reference, pk=pk)
+    form = VenteForm(request.POST)
+    if form.is_valid():
+        quantite = form.cleaned_data["quantite"]
+        _apres_ajout(request, ref, panier.ajouter(request.session, ref, quantite, form.cleaned_data["remise_pct"]), quantite)
+    else:
+        messages.error(request, "Quantité ou solde invalide.")
+    suite = request.POST.get("next", "")
+    return redirect(suite if url_has_allowed_host_and_scheme(suite, {request.get_host()}, request.is_secure()) else "scanner")
+
+
+@login_required
+@require_POST
+def panier_code(request):
+    """Scan depuis l'écran Panier : l'article est ajouté aussitôt. Un nom ou un code inconnu mène
+    à la recherche de l'onglet Scanner."""
+    code = request.POST.get("code", "").strip()
+    ref = codes.trouver(code)
+    if ref is None:
+        return redirect(f"{reverse('scanner')}?{urlencode({'q': code})}" if code else "panier")
+    if not panier.ajouter(request.session, ref):
+        _apres_ajout(request, ref, 0, 1)
+    return redirect("panier")
+
+
+@login_required
+@require_POST
+def panier_ligne(request, pk):
+    form = VenteForm(request.POST)
+    if "retirer" in request.POST:
+        panier.modifier(request.session, pk, 0, 0)
+    elif form.is_valid():
+        panier.modifier(request.session, pk, form.cleaned_data["quantite"], form.cleaned_data["remise_pct"])
+    else:
+        messages.error(request, "Quantité ou solde invalide.")
+    return redirect("panier")
+
+
+@login_required
+@require_POST
+def panier_solde(request):
+    remise = request.POST.get("remise_pct", "")
+    if remise.isdigit() and int(remise) in [0, *REMISES]:
+        panier.solder_tout(request.session, int(remise))
+    return redirect("panier")
+
+
+@login_required
+@require_POST
+def panier_vider(request):
+    panier.vider(request.session)
+    messages.success(request, "Panier vidé. Aucune vente n'a été enregistrée.")
+    return redirect("panier")
+
+
+@login_required
+def panier_paiement(request):
+    contenu = panier.contenu(request.session)
+    if not contenu["lignes"] or contenu["manque"]:
+        return redirect("panier")
+    jeton, erreur = panier.jeton(request.session), None
+    if request.method == "POST":
+        try:
+            montant, affiche = (Decimal(request.POST.get(c, "").strip().replace(",", ".") or "0")
+                                for c in ("montant_especes", "total"))
+            if request.POST.get("jeton") != jeton:
+                raise services.PanierModifie("Le panier a changé. Vérifiez-le avant d'encaisser.")
+            encaisse, total = services.encaisser_panier(
+                [(l["ref"].pk, l["quantite"], l["remise_pct"]) for l in contenu["lignes"]],
+                request.user, request.POST.get("paiement", ""), montant, affiche, jeton,
+            )
+        except services.PanierDejaEnregistre as e:
+            panier.vider(request.session)
+            messages.info(request, str(e))
+            return redirect("panier")
+        except (services.StockInsuffisant, services.PanierModifie) as e:
+            messages.error(request, f"Rien n'a été enregistré. {e}")
+            return redirect("panier")
+        except services.PaiementInvalide as e:
+            erreur = str(e)
+        except ArithmeticError:
+            erreur = "Montant en espèces invalide."
+        else:
+            panier.vider(request.session)
+            mode = Vente.Paiement(request.POST["paiement"]).label
+            messages.success(request, f"{encaisse} enregistré : {contenu['pieces']} article(s), "
+                             f"{formats.number_format(total, 2, use_l10n=True)} € — {mode}.")
+            return redirect("panier")
+    return render(request, "stock/panier_paiement.html", {
+        **contenu, "jeton": jeton, "erreur": erreur, "montant_especes": request.POST.get("montant_especes", "")})
+
+
 # Formats d'étiquettes, le premier étant proposé par défaut : imprimante à rouleau (50 × 30 mm
 # courant, ou 62 × 29 mm Brother DK-11209), ou planche A4 autocollante de 65.
 FORMATS_ETIQUETTES = {
@@ -485,7 +593,9 @@ def reference_edit(request, pk):
 
 
 def _totaux(qs):
-    t = qs.aggregate(ca=Sum(CA), cout=Sum(COUT), remises=Sum(REMISE), pieces=Sum("quantite"), nb=Count("id"))
+    t = qs.aggregate(ca=Sum(CA), cout=Sum(COUT), remises=Sum(REMISE), pieces=Sum("quantite"),
+        # Un panier compte pour une seule vente, quel que soit son nombre d'articles.
+        nb=Count("id", filter=Q(panier__isnull=True)) + Count("panier", distinct=True))
     ca = t["ca"] or Decimal(0)
     return {
         "ca": ca,
@@ -581,7 +691,10 @@ def corriger_paiement(request, pk):
         except (services.PaiementInvalide, ArithmeticError) as e:
             erreur = str(e) if isinstance(e, services.PaiementInvalide) else "Montant en espèces invalide."
         else:
-            messages.success(request, f"Paiement corrigé : {vente.reference} — {vente.get_paiement_display()}.")
+            quoi, mode = vente.reference, vente.get_paiement_display()
+            if vente.panier_id:
+                quoi, mode = vente.panier, Vente.Paiement(request.POST["paiement"]).label
+            messages.success(request, f"Paiement corrigé : {quoi} — {mode}.")
             if caisse_deja_videe:
                 messages.warning(
                     request,
@@ -589,7 +702,10 @@ def corriger_paiement(request, pk):
                     "Vérifiez la caisse.",
                 )
             return redirect(request.POST.get("next") or "ventes")
+    ventes_payees = list(vente.panier.ventes.select_related("reference")) if vente.panier_id else [vente]
     return render(request, "stock/corriger_paiement.html", {
+        "ventes": ventes_payees, "total": sum(v.chiffre_affaires for v in ventes_payees),
+        "especes": sum(v.montant_especes for v in ventes_payees), "cb": sum(v.montant_cb for v in ventes_payees),
         "vente": vente, "erreur": erreur, "next": request.GET.get("next") or request.POST.get("next", ""),
     })
 

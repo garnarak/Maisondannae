@@ -6,7 +6,7 @@ from django.utils import timezone
 
 from . import shopify
 from .models import (
-    FOND_DE_CAISSE, REMISES, Ajustement, CorrectionPaiement, Modele, RecuperationEspeces, Reference,
+    FOND_DE_CAISSE, REMISES, Ajustement, CorrectionPaiement, Modele, Panier, RecuperationEspeces, Reference,
     Taille, Vente, prix_remise,
 )
 
@@ -16,6 +16,14 @@ class StockInsuffisant(Exception):
 
 
 class PaiementInvalide(Exception):
+    pass
+
+
+class PanierModifie(Exception):
+    """Le contenu ou le total du panier n'est plus celui affiché à la vendeuse."""
+
+
+class PanierDejaEnregistre(Exception):
     pass
 
 
@@ -37,7 +45,8 @@ def _montant_especes(total, paiement, montant_especes):
 
 @transaction.atomic
 def enregistrer_vente(
-    reference_id, quantite, vendeur, canal=Vente.Canal.MAGASIN, remise_pct=0, paiement="", montant_especes=None
+    reference_id, quantite, vendeur, canal=Vente.Canal.MAGASIN, remise_pct=0, paiement="", montant_especes=None,
+    panier=None,
 ):
     if remise_pct != 0 and remise_pct not in REMISES:
         raise ValueError(f"Solde non autorisé : {remise_pct} %")
@@ -62,10 +71,53 @@ def enregistrer_vente(
         montant_especes=especes,
         cout_unitaire=ref.cout_achat,
         canal=canal,
+        panier=panier,
         # Les ventes en ligne ne sont attribuées à aucun vendeur.
         vendeur=None if canal == Vente.Canal.EN_LIGNE else vendeur,
         saisie_par=vendeur,
     )
+
+
+def _repartir_especes(totaux, paiement, especes):
+    """Partage les espèces d'un paiement commun entre les ventes : [(mode de paiement, espèces)].
+    Pour un paiement mixte, les premières ventes sont réglées en espèces, le reste par carte."""
+    parts, reste = [], especes
+    for total in totaux:
+        part = min(reste, total)
+        reste -= part
+        mode = paiement
+        if paiement == Vente.Paiement.MIXTE:
+            mode = (Vente.Paiement.CB if part == 0 else Vente.Paiement.ESPECES if part == total
+                    else Vente.Paiement.MIXTE)
+        parts.append((mode, part if mode == Vente.Paiement.MIXTE else None))
+    return parts
+
+
+@transaction.atomic
+def encaisser_panier(lignes, vendeur, paiement, montant_especes, total_affiche, jeton):
+    """Enregistre toutes les ventes d'un panier, ou aucune. lignes : [(référence, quantité, solde)]."""
+    if not lignes:
+        raise PanierModifie("Le panier est vide.")
+    panier, cree = Panier.objects.get_or_create(jeton=jeton, defaults={"vendeur": vendeur})
+    if not cree:
+        raise PanierDejaEnregistre("Ce panier est déjà enregistré.")
+    # Toujours verrouillées dans le même ordre : deux paniers simultanés ne se bloquent pas.
+    refs = {r.pk: r for r in Reference.objects.select_for_update().filter(pk__in=[l[0] for l in lignes]).order_by("pk")}
+    totaux = []
+    for pk, quantite, remise_pct in lignes:
+        ref = refs.get(pk)
+        disponible = ref.quantite if ref and ref.active else 0
+        if quantite > disponible:
+            raise StockInsuffisant(f"Stock insuffisant pour « {ref or 'article supprimé'} » : {disponible} en stock, "
+                                   f"{quantite} dans le panier.")
+        totaux.append(prix_remise(ref.prix_vente, remise_pct) * quantite)
+    total = sum(totaux)
+    if total != total_affiche:
+        raise PanierModifie(f"Le total a changé : il est maintenant de {total} €. Vérifiez-le avant d'encaisser.")
+    especes = _montant_especes(total, paiement, montant_especes)
+    for (pk, quantite, remise_pct), (mode, part) in zip(lignes, _repartir_especes(totaux, paiement, especes)):
+        enregistrer_vente(pk, quantite, vendeur, remise_pct=remise_pct, paiement=mode, montant_especes=part, panier=panier)
+    return panier, total
 
 
 @transaction.atomic
@@ -174,7 +226,7 @@ def recuperer_especes(administrateur, fond_laisse=FOND_DE_CAISSE):
 
 @transaction.atomic
 def corriger_paiement(vente_id, paiement, montant_especes, administrateur):
-    """Change le mode de paiement d'une vente en boutique sans toucher à sa date, sa vendeuse,
+    """Change le mode de paiement d'une vente en boutique (ou de tout son panier) sans toucher à sa date, sa vendeuse,
     son article ni son prix. Renvoie (vente, caisse_deja_videe) : le second indique que des
     espèces ont été récupérées depuis la vente, donc que le montant en caisse change."""
     if not getattr(administrateur, "is_admin", False):
@@ -182,14 +234,21 @@ def corriger_paiement(vente_id, paiement, montant_especes, administrateur):
     vente = Vente.objects.select_for_update().get(pk=vente_id)
     if vente.canal != Vente.Canal.MAGASIN:
         raise PaiementInvalide("Une vente en ligne n'a pas de mode de paiement en boutique.")
-    especes = _montant_especes(vente.chiffre_affaires, paiement, montant_especes)
-    CorrectionPaiement.objects.create(
-        vente=vente, administrateur=administrateur,
-        ancien_paiement=vente.paiement, ancien_montant_especes=vente.montant_especes,
-        nouveau_paiement=paiement, nouveau_montant_especes=especes,
-    )
-    vente.paiement, vente.montant_especes = paiement, especes
-    vente.save(update_fields=["paiement", "montant_especes"])
+    ventes = [vente]
+    if vente.panier_id:  # payé en une fois : la correction vaut pour tout le panier
+        ventes = list(Vente.objects.select_for_update().filter(panier_id=vente.panier_id).order_by("pk"))
+    totaux = [v.chiffre_affaires for v in ventes]
+    especes = _montant_especes(sum(totaux), paiement, montant_especes)
+    for v, (mode, part) in zip(ventes, _repartir_especes(totaux, paiement, especes)):
+        nouvelles = _montant_especes(v.chiffre_affaires, mode, part)
+        CorrectionPaiement.objects.create(
+            vente=v, administrateur=administrateur,
+            ancien_paiement=v.paiement, ancien_montant_especes=v.montant_especes,
+            nouveau_paiement=mode, nouveau_montant_especes=nouvelles,
+        )
+        v.paiement, v.montant_especes = mode, nouvelles
+        v.save(update_fields=["paiement", "montant_especes"])
+    vente.refresh_from_db()
     derniere = derniere_recuperation()
     return vente, bool(derniere and derniere.date >= vente.date)
 

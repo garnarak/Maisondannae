@@ -16,6 +16,11 @@ Le suffixe `-beta` indique une version de test.
   attribué aussitôt à un article
 - Bouton « Scanner avec l'appareil photo » dans l'onglet Scanner, pour tous les comptes : lit le
   code avec un iPhone, sans lecteur ; l'image reste sur le téléphone
+- Nouvel onglet « Panier », pour tous les comptes : chaque scan ajoute un article, avec quantité et
+  solde par article (ou pour tout le panier), puis un seul paiement. Le stock diminue à la
+  validation ; si un article manque, rien n'est enregistré
+- Ventes : les articles d'un même panier portent son numéro et comptent pour une seule vente ;
+  corriger le paiement corrige tout le panier
 - Nouvel onglet « Étiquettes » : impression sur rouleau (50 × 30 mm par défaut, ou
   62 × 29 mm Brother) ou sur planche A4 de 65, proposée aussi après chaque entrée en stock
 - Recherche du stock : plusieurs mots dans n'importe quel ordre, sans tenir compte des accents,

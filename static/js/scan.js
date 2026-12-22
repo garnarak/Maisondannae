@@ -1,6 +1,6 @@
 // Lecteur de codes-barres en mode clavier : il « tape » le code très vite, puis Entrée.
 // On reconnaît cette rafale où que soit le curseur, pour qu'un scan n'écrive jamais dans une
-// case de quantité. Sur Stock, Scanner et Ventes, il ouvre la fiche de l'article.
+// case de quantité. Sur Stock, Scanner et Ventes, il ouvre la fiche de l'article ; sur Panier, il l'ajoute.
 (function () {
   var rafale = "", dernier = 0, champ = null, valeurAvant = "";
   var ECART = 70; // ms entre deux caractères : bien plus rapide qu'une frappe humaine
@@ -38,6 +38,12 @@
     var code = rafale;
     if (champ && "value" in champ && champ.tagName === "INPUT") champ.value = valeurAvant;
     zero();
+    var ajout = document.querySelector("form[data-ajout]");
+    if (ajout) {  // écran Panier : l'article scanné est ajouté aussitôt
+      ajout.elements.code.value = code;
+      ajout.submit();
+      return;
+    }
     var page = document.body.getAttribute("data-scan");
     if (page) window.location.href = page + "?q=" + encodeURIComponent(code);
   }, true);

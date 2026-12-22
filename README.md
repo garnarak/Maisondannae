@@ -19,6 +19,10 @@ ajustements de stock et synthèse mensuelle de la marge. Utilisable sur ordinate
 - **Vente** : bouton « Vendre » sur la liste du stock. La vente décrémente le stock et
   fige le prix de vente et le coût d'achat du moment, pour que la marge passée ne change
   pas si les prix évoluent.
+- **Panier** : plusieurs articles payés ensemble. Une vente par article est enregistrée (la marge et
+  le stock restent suivis par article), reliées par le numéro du panier : tout, ou rien si un
+  article manque. Un paiement mixte est réparti dans l'ordre : espèces d'abord, puis carte. Le
+  panier en cours est propre à chaque appareil et ne réserve pas le stock.
 - **Solde** : au moment de la vente, le vendeur peut appliquer −10, −15, −20, −25, −30, −40,
   −50 ou −70 % au prix de vente (arrondi au centime). La marge est calculée sur le prix encaissé.
 - **Ajustement** : réception, casse, inventaire… Tracé avec un motif, mais n'entre pas

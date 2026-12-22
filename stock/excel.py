@@ -344,11 +344,12 @@ def exporter_ventes(debut, fin):
             v.get_paiement_display() if v.paiement else "", float(v.montant_especes), float(v.montant_cb),
             (v.vendeur.get_short_name() or v.vendeur.username) if v.vendeur else "",
             (v.saisie_par.get_short_name() or v.saisie_par.username) if v.saisie_par else "",
+            v.panier_id or "",
         ])
     colonnes = ["DATE", "HEURE", "RÉFÉRENCE", "TAILLE", "COULEUR", "CATÉGORIE", "QUANTITÉ", "PRIX INITIAL", "SOLDE (%)",
                 "PRIX UNITAIRE", "TOTAL", "COÛT D'ACHAT", "MARGE", "CANAL", "PAIEMENT", "ESPÈCES", "CB",
-                "VENDEUR", "SAISIE PAR"]
-    classeur = _classeur("Ventes", colonnes, lignes, [12, 8, 40, 8, 12, 20, 10, 13, 10, 14, 12, 14, 12, 11, 15, 11, 11, 14, 14])
+                "VENDEUR", "SAISIE PAR", "PANIER"]
+    classeur = _classeur("Ventes", colonnes, lignes, [12, 8, 40, 8, 12, 20, 10, 13, 10, 14, 12, 14, 12, 11, 15, 11, 11, 14, 14, 9])
     feuille = classeur.active
     for cellule in feuille["A"][1:]:
         cellule.number_format = "DD/MM/YYYY"

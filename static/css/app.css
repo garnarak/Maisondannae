@@ -345,3 +345,22 @@ input.nombre { width: 84px; text-align: center; padding: 10px 6px; }
 .camera-cadre { position: absolute; left: 50%; top: 50%; width: min(86%, 520px); height: 180px; transform: translate(-50%, -50%); border: 3px solid #fff; border-radius: var(--radius); box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .45); }
 .camera [data-info] { position: absolute; left: 16px; right: 16px; top: calc(24px + env(safe-area-inset-top)); margin: 0; text-align: center; font-size: 1.1rem; }
 .camera [data-fermer] { position: absolute; left: 50%; bottom: calc(32px + env(safe-area-inset-bottom)); transform: translateX(-50%); min-width: 180px; min-height: 56px; }
+
+/* Panier : une carte par article, total et validation en bas. */
+.pastille-panier { display: inline-block; min-width: 1.7em; padding: 1px 6px; border-radius: 999px; background: var(--accent); color: var(--accent-text); text-align: center; letter-spacing: 0; }
+.rappel-panier { display: flex; justify-content: space-between; gap: 12px; padding: 14px 20px; margin-bottom: 20px; border-radius: var(--radius-field); background: var(--gold-soft); color: var(--text); text-decoration: none; }
+.fiche-vente .vendre-seul { grid-column: 1 / -1; min-height: 48px; font-size: 1rem; }
+.panier { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 10px; }
+.panier li { padding: 14px 18px; display: grid; grid-template-columns: 1fr auto; gap: 10px 16px; align-items: center; }
+.panier li.manque { border-color: var(--danger); }
+.panier-article .error { display: block; }
+.panier-prix { text-align: right; font-variant-numeric: tabular-nums; }
+.panier-prix strong { font-size: 1.2rem; }
+.panier-reglages { grid-column: 1 / -1; display: flex; gap: 8px; }
+.panier-reglages input { width: 72px; text-align: center; padding: 10px 6px; }
+.panier-reglages select { flex: 1; min-width: 0; max-width: 16em; }
+.panier-reglages button { margin-left: auto; padding: 10px 16px; }
+.panier-total p { display: flex; justify-content: space-between; align-items: baseline; margin: 14px 0 0; }
+.panier-total p strong { font-family: var(--serif); font-size: 2.2rem; font-variant-numeric: lining-nums; }
+.panier-total .block { min-height: 60px; font-size: 1.15rem; line-height: 38px; }
+.panier-total form label { margin: 0; }

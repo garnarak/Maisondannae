@@ -235,6 +235,21 @@ class Reference(models.Model):
         return [(pct, prix_remise(self.prix_vente, pct)) for pct in REMISES]
 
 
+class Panier(models.Model):
+    """Panier encaissé : regroupe les ventes payées ensemble par une cliente."""
+
+    date = models.DateTimeField(default=timezone.now)
+    vendeur = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="paniers")
+    # Identifiant du panier en cours : un double appui sur « Payer » ne l'enregistre qu'une fois.
+    jeton = models.CharField(max_length=40, unique=True, editable=False)
+
+    class Meta:
+        ordering = ["-date"]
+
+    def __str__(self):
+        return f"Panier n° {self.pk}"
+
+
 class Vente(models.Model):
     class Canal(models.TextChoices):
         MAGASIN = "magasin", "Boutique"
@@ -272,6 +287,8 @@ class Vente(models.Model):
         "montant en espèces", max_digits=10, decimal_places=2, default=0,
         help_text="Part du total payée en espèces.",
     )
+    # Ventes payées ensemble (vide pour une vente à l'unité ou en ligne).
+    panier = models.ForeignKey(Panier, on_delete=models.SET_NULL, null=True, blank=True, related_name="ventes")
     # Ventes créées à partir d'une commande Shopify : commande et ligne d'origine.
     commande_shopify = models.ForeignKey(
         "CommandeShopify", on_delete=models.SET_NULL, null=True, blank=True, related_name="ventes",

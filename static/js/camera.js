@@ -52,7 +52,7 @@
     arreter();
     if (champ) {
       champ.value = code;
-      champ.focus();
+      if (champ.form.hasAttribute("data-ajout")) champ.form.submit(); else champ.focus();
     } else {
       window.location.href = moi.dataset.scanner + "?q=" + encodeURIComponent(code);
     }

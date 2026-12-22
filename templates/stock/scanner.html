@@ -1,5 +1,4 @@
 {% extends "base.html" %}
-{% load static %}
 {% block title %}Scanner{% endblock %}
 {% block content %}
 <form method="get" class="scan" role="search">
@@ -7,6 +6,8 @@
   <button class="primary">Rechercher</button>
 </form>
 <button type="button" class="primary block bouton-camera" data-camera>Scanner avec l'appareil photo</button>
+
+{% if pieces_au_panier %}<a class="rappel-panier" href="{% url 'panier' %}"><span>Panier en cours : {{ pieces_au_panier }} article{{ pieces_au_panier|pluralize }}</span><b>Voir et encaisser</b></a>{% endif %}
 
 {% if ref %}
 <section class="card fiche">
@@ -23,14 +24,15 @@
   </div>
 
   {% if ref.active and ref.quantite %}
-  <form method="post" action="{% url 'vendre' ref.pk %}" class="fiche-vente">{% csrf_token %}
+  <form method="post" action="{% url 'panier_ajouter' ref.pk %}" class="fiche-vente">{% csrf_token %}
     <input type="hidden" name="retour" value="scanner">
     <label>Quantité <input type="number" name="quantite" value="1" min="1" max="{{ ref.quantite }}" inputmode="numeric"></label>
     <label>Solde <select name="remise_pct">
       <option value="0" selected>Prix normal</option>
       {% for pct, prix in ref.prix_soldes %}<option value="{{ pct }}">−{{ pct }} % · {{ prix|floatformat:"2g" }} €</option>{% endfor %}
     </select></label>
-    <button class="primary">Vendre</button>
+    <button class="primary">Ajouter au panier</button>
+    <button class="vendre-seul" formaction="{% url 'vendre' ref.pk %}">Vendre seul</button>
   </form>
   {% else %}
   <p class="msg msg-error">Plus de pièce en stock. Si vous avez l'article en main, corrigez le stock avec « Ajuster ».</p>
@@ -103,11 +105,5 @@
   {% endif %}
 {% endif %}
 
-<dialog id="camera" class="camera" aria-label="Scanner avec l'appareil photo">
-  <video playsinline muted></video>
-  <div class="camera-cadre"></div>
-  <p data-info role="status"></p>
-  <button type="button" data-fermer>Fermer</button>
-</dialog>
-<script src="{% static 'js/camera.js' %}" data-scanner="{% url 'scanner' %}" data-zxing="{% static 'js/zxing/zxing_reader.js' %}" data-wasm="{% static 'js/zxing/zxing_reader.wasm' %}"></script>
+{% include "stock/_camera.html" %}
 {% endblock %}
