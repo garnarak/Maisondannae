@@ -47,7 +47,8 @@ Tests : `.venv/bin/python manage.py test`
   l'article) ou sur la page du modèle.
 - **Pas de code** : « Générer un code interne ». Format EAN-8 (8 chiffres), préfixe 2 (réservé par GS1 à
   l'usage interne des magasins), construit sur le numéro de la variante : il ne change jamais.
-- **Étiquettes** : onglet **Étiquettes**, planche A4 de 65 (38,1 × 21,2 mm) ou rouleau 50 × 30 mm.
+- **Étiquettes** : onglet **Étiquettes**, rouleau 50 × 30 mm (par défaut), rouleau Brother 62 × 29 mm
+  (DK-11209) ou planche A4 de 65 (38,1 × 21,2 mm).
   Imprimer à l'échelle **100 %**, sans marges.
 - **Lecteur** : tout lecteur USB ou Bluetooth en mode « clavier » (HID), lisant l'EAN-8 et l'EAN-13, réglé pour envoyer
   **Entrée** après chaque code. Le SKU reste le lien avec Shopify ; les codes-barres n'y sont pas envoyés.

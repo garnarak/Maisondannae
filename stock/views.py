@@ -296,8 +296,13 @@ def code_barres(request, pk):
     return redirect(f"{reverse('scanner')}?{urlencode({'q': ref.sku})}")
 
 
-# Formats d'étiquettes : planche A4 autocollante de 65, ou imprimante à rouleau.
-FORMATS_ETIQUETTES = {"a4": "Planche A4 · 65 étiquettes (38 × 21 mm)", "rouleau": "Rouleau · 50 × 30 mm"}
+# Formats d'étiquettes, le premier étant proposé par défaut : imprimante à rouleau (50 × 30 mm
+# courant, ou 62 × 29 mm Brother DK-11209), ou planche A4 autocollante de 65.
+FORMATS_ETIQUETTES = {
+    "rouleau": "Rouleau · 50 × 30 mm",
+    "rouleau62": "Rouleau Brother · 62 × 29 mm",
+    "a4": "Planche A4 · 65 étiquettes (38 × 21 mm)",
+}
 MAX_ETIQUETTES = 650
 
 
@@ -356,7 +361,7 @@ def imprimer_etiquettes(request):
     for ref in _tri_variantes(Reference.objects.filter(pk__in=nombres).select_related("modele", "couleur")):
         ref.dessin = codes.dessin_ean(ref.code_barres)
         liste += [ref] * nombres[ref.pk]
-    format_choisi = request.POST.get("format") if request.POST.get("format") in FORMATS_ETIQUETTES else "a4"
+    format_choisi = request.POST.get("format") if request.POST.get("format") in FORMATS_ETIQUETTES else "rouleau"
     debut = request.POST.get("debut", "")
     vides = min(int(debut), 65) - 1 if format_choisi == "a4" and debut.isdigit() and int(debut) else 0
     cases = [None] * vides + liste

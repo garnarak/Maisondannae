@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Étiquettes · Maison d'Annaé</title>
 <style>
-  @page { margin: 0; size: {% if format == "a4" %}210mm 297mm{% else %}50mm 30mm{% endif %}; }
+  @page { margin: 0; size: {% if format == "a4" %}210mm 297mm{% elif format == "rouleau62" %}62mm 29mm{% else %}50mm 30mm{% endif %}; }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #000; background: #eee; }
   .barre { padding: 16px; background: #fff; font-size: 16px; }
@@ -21,6 +21,11 @@
   .page { width: 210mm; height: 297mm; padding: 10.7mm 4.75mm 0; display: grid; grid-template-columns: repeat(5, 38.1mm); grid-auto-rows: 21.2mm; column-gap: 2.5mm; align-content: start; }
   .etiquette { padding: 1mm 1.5mm; } .nom { font-size: 6.5pt; } .detail { font-size: 7pt; } .chiffres { font-size: 6pt; margin-top: .4mm; }
   svg { width: 29.83mm; height: 9mm; margin-top: .5mm; }
+  {% elif format == "rouleau62" %}
+  /* L'imprimante Brother ne peut pas imprimer les 3 mm du haut et du bas : tout tient dans 23 mm. */
+  .page { width: 62mm; height: 29mm; }
+  .etiquette { height: 29mm; padding: 3mm 3mm; } .nom { font-size: 8.5pt; } .detail { font-size: 9.5pt; } .chiffres { font-size: 7.5pt; margin-top: .5mm; }
+  svg { width: 47.8mm; height: 10mm; margin-top: .6mm; } svg.m81 { width: 41.1mm; }
   {% else %}
   .page { width: 50mm; height: 30mm; }
   .etiquette { height: 30mm; padding: 1.5mm 2mm; } .nom { font-size: 8.5pt; } .detail { font-size: 9.5pt; } .chiffres { font-size: 7.5pt; margin-top: .6mm; }

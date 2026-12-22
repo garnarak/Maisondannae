@@ -105,6 +105,9 @@ class CodesBarresTests(TestCase):
         self.assertNotContains(r, "31,17")
         r = self.client.post(reverse("imprimer_etiquettes"), {f"n_{self.m_noir.pk}": 2, "format": "rouleau"})
         self.assertEqual(len(r.context["pages"]), 2)
+        r = self.client.post(reverse("imprimer_etiquettes"), {f"n_{self.m_noir.pk}": 2, "format": "rouleau62"})
+        self.assertContains(r, "62mm 29mm")
+        self.assertEqual(len(r.context["pages"]), 2)
         self.assertRedirects(self.client.post(reverse("imprimer_etiquettes"), {f"n_{self.m_noir.pk}": 9999}), reverse("etiquettes"))
 
     def test_page_modele(self):

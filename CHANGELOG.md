@@ -14,8 +14,8 @@ Le suffixe `-beta` indique une version de test.
 - Nouvel onglet « Scanner » : un scan ouvre la fiche de l'article (prix, stock, autres tailles
   et couleurs), d'où l'on vend, ajuste ou imprime une étiquette ; un code inconnu peut être
   attribué aussitôt à un article
-- Nouvel onglet « Étiquettes » : impression sur planche A4 (65 étiquettes) ou sur rouleau
-  50 × 30 mm, proposée aussi après chaque entrée en stock
+- Nouvel onglet « Étiquettes » : impression sur rouleau (50 × 30 mm par défaut, ou
+  62 × 29 mm Brother) ou sur planche A4 de 65, proposée aussi après chaque entrée en stock
 - Recherche du stock : plusieurs mots dans n'importe quel ordre, sans tenir compte des accents,
   y compris par couleur, taille, SKU ou code-barres
 

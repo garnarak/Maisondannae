@@ -20,7 +20,7 @@
 <form method="post" action="{% url 'imprimer_etiquettes' %}" target="_blank" id="impression">{% csrf_token %}
   <div class="card reglages">
     <label>Format <select name="format">{% for cle, nom in formats.items %}<option value="{{ cle }}">{{ nom }}</option>{% endfor %}</select></label>
-    <label id="case-debut">1re case libre de la planche <input type="number" name="debut" value="1" min="1" max="65" inputmode="numeric"></label>
+    <label id="case-debut" hidden>1re case libre de la planche <input type="number" name="debut" value="1" min="1" max="65" inputmode="numeric"></label>
     <button type="button" id="remplir">Une par pièce en stock</button>
     <button class="primary">Préparer <span id="total"></span></button>
   </div>
