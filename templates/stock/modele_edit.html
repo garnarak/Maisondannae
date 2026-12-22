@@ -39,6 +39,21 @@
       <button class="primary block">Enregistrer l'entrée en stock</button>
     </form>
 
+    <h2 class="sous-section">Codes-barres</h2>
+    <form method="post">{% csrf_token %}
+      <input type="hidden" name="action" value="codes">
+      {% for v in variantes %}
+      <label class="ligne-code"><span>{{ v.libelle_variante }}{% if v.a_code_interne %} <small class="badge">interne</small>{% endif %}</span>
+        <input name="c_{{ v.pk }}" value="{{ v.code_barres|default:'' }}" maxlength="40" autocomplete="off" data-code placeholder="Scanner le code du fournisseur"></label>
+      {% endfor %}
+      <small class="muted">Le fournisseur a mis un code-barres : cliquez dans la case et scannez-le. Il n'y en a pas : laissez vide et générez un code interne.</small>
+      <div class="boutons-codes">
+        <button>Enregistrer les codes</button>
+        <button class="primary" name="generer" value="1">Générer les codes manquants</button>
+        <a class="button" href="{% url 'etiquettes' %}?refs={% for v in variantes %}{% if v.quantite %}{{ v.pk }}:{{ v.quantite }},{% endif %}{% endfor %}">Étiquettes</a>
+      </div>
+    </form>
+
     <h2 class="sous-section">Ajouter des tailles ou des couleurs</h2>
     <form method="post">{% csrf_token %}
       <input type="hidden" name="action" value="variantes">

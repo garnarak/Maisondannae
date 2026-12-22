@@ -7,6 +7,18 @@ Les numéros suivent le principe `MAJEUR.MINEUR.CORRECTIF` :
 
 Le suffixe `-beta` indique une version de test.
 
+## 2.4.0 — à publier
+
+- Codes-barres : chaque variante peut porter le code du fournisseur (scanné une fois pour
+  l'attribuer) ou, à défaut, un code interne EAN-13 généré par l'outil
+- Nouvel onglet « Scanner » : un scan ouvre la fiche de l'article (prix, stock, autres tailles
+  et couleurs), d'où l'on vend, ajuste ou imprime une étiquette ; un code inconnu peut être
+  attribué aussitôt à un article
+- Nouvel onglet « Étiquettes » : impression sur planche A4 (65 étiquettes) ou sur rouleau
+  50 × 30 mm, proposée aussi après chaque entrée en stock
+- Recherche du stock : plusieurs mots dans n'importe quel ordre, sans tenir compte des accents,
+  y compris par couleur, taille, SKU ou code-barres
+
 ## 2.3.0 — 26/11/2026
 
 - Soldes : −15 % et −25 % s'ajoutent aux soldes existants (−10, −20, −30, −40, −50, −70 %),

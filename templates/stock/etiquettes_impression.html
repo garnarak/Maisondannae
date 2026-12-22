@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Étiquettes · Maison d'Annaé</title>
+<style>
+  @page { margin: 0; size: {% if format == "a4" %}210mm 297mm{% else %}50mm 30mm{% endif %}; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #000; background: #eee; }
+  .barre { padding: 16px; background: #fff; font-size: 16px; }
+  .barre button { font: inherit; padding: 12px 24px; border: 0; border-radius: 999px; background: #c2185b; color: #fff; margin-right: 12px; }
+  .page { background: #fff; margin: 12px; overflow: hidden; break-after: page; }
+  .page:last-child { break-after: auto; }
+  .etiquette { overflow: hidden; text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .nom, .detail { width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.15; }
+  .detail { display: flex; justify-content: center; gap: 2mm; }
+  .detail span { overflow: hidden; text-overflow: ellipsis; }
+  .chiffres { line-height: 1; letter-spacing: .3mm; }
+  svg { display: block; flex: none; }
+  {% if format == "a4" %}
+  .page { width: 210mm; height: 297mm; padding: 10.7mm 4.75mm 0; display: grid; grid-template-columns: repeat(5, 38.1mm); grid-auto-rows: 21.2mm; column-gap: 2.5mm; align-content: start; }
+  .etiquette { padding: 1mm 1.5mm; } .nom { font-size: 6.5pt; } .detail { font-size: 7pt; } .chiffres { font-size: 6pt; margin-top: .4mm; }
+  svg { width: 29.83mm; height: 9mm; margin-top: .5mm; }
+  {% else %}
+  .page { width: 50mm; height: 30mm; }
+  .etiquette { height: 30mm; padding: 1.5mm 2mm; } .nom { font-size: 8.5pt; } .detail { font-size: 9.5pt; } .chiffres { font-size: 7.5pt; margin-top: .6mm; }
+  svg { width: 42.375mm; height: 13mm; margin-top: .8mm; }
+  {% endif %}
+  @media print { .barre { display: none; } body { background: none; } .page { margin: 0; } }
+</style>
+</head>
+<body>
+<div class="barre"><button onclick="window.print()">Imprimer {{ total }} étiquette{{ total|pluralize }}</button>
+  Dans la fenêtre d'impression : échelle <b>100 %</b>, marges <b>aucune</b>.</div>
+{% for page in pages %}<div class="page">
+  {% for r in page %}<div class="etiquette">{% if r %}
+    <div class="nom">{{ r.modele.nom }}</div>
+    <div class="detail"><span>{{ r.libelle_variante }}</span><b>{{ r.prix_vente|floatformat:"2g" }} €</b></div>
+    {% if r.barres %}<svg viewBox="0 0 113 10" preserveAspectRatio="none" shape-rendering="crispEdges" role="img" aria-label="Code-barres {{ r.code_barres }}">{% for x, l in r.barres %}<rect x="{{ x }}" width="{{ l }}" height="10"/>{% endfor %}</svg>{% endif %}
+    <div class="chiffres">{{ r.code_barres }}</div>
+  {% endif %}</div>{% endfor %}
+</div>{% endfor %}
+</body>
+</html>

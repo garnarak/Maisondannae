@@ -134,6 +134,12 @@ class Reference(models.Model):
         "SKU", max_length=40, unique=True, null=True, blank=True,
         help_text="Code commun avec la boutique en ligne. Généré automatiquement s'il est vide.",
     )
+    # Code du fournisseur ou, à défaut, code interne EAN-13 (voir codes.py). Vide tant qu'aucun
+    # n'est attribué ; le SKU reste le lien avec Shopify.
+    code_barres = models.CharField(
+        "code-barres", max_length=40, unique=True, null=True, blank=True,
+        help_text="Code du fournisseur, ou code interne généré par l'outil.",
+    )
     # Lien avec la variante Shopify de même SKU, renseigné à la première synchronisation.
     shopify_variant_id = models.CharField(max_length=80, blank=True, editable=False)
     shopify_inventory_item_id = models.CharField(max_length=80, blank=True, editable=False)
@@ -173,6 +179,12 @@ class Reference(models.Model):
         if self.couleur_id:
             morceaux.append(self.couleur.nom)
         return " · ".join(morceaux) or "Taille unique"
+
+    @property
+    def a_code_interne(self):
+        from . import codes  # import tardif : codes importe les modèles
+
+        return bool(self.pk and self.code_barres == codes.code_interne(self.pk))
 
     @property
     def est_unique(self):

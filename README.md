@@ -41,6 +41,17 @@ Puis ouvrir http://127.0.0.1:8000. Les autres comptes se créent dans
 
 Tests : `.venv/bin/python manage.py test`
 
+## Codes-barres
+
+- **Code du fournisseur** : le scanner dans l'onglet **Scanner** (« code inconnu » → choisir
+  l'article) ou sur la page du modèle.
+- **Pas de code** : « Générer un code interne ». Format EAN-13, préfixe 20 (réservé par GS1 à
+  l'usage interne des magasins), construit sur le numéro de la variante : il ne change jamais.
+- **Étiquettes** : onglet **Étiquettes**, planche A4 de 65 (38,1 × 21,2 mm) ou rouleau 50 × 30 mm.
+  Imprimer à l'échelle **100 %**, sans marges.
+- **Lecteur** : tout lecteur USB ou Bluetooth en mode « clavier » (HID), réglé pour envoyer
+  **Entrée** après chaque code. Le SKU reste le lien avec Shopify ; les codes-barres n'y sont pas envoyés.
+
 ## Import / export Excel
 
 Dans **Administration → Import / export Excel** (administrateurs uniquement) :

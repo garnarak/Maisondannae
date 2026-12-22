@@ -9,10 +9,12 @@ from django.db.models import Case, Count, DecimalField, ExpressionWrapper, F, Ma
 from django.db.models.functions import TruncMonth
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils.http import urlencode
 from django.utils import formats, timezone
+from django.utils.html import format_html
 from django.views.decorators.http import require_POST
 
-from . import services
+from . import codes, services
 from .forms import AjustementForm, ModeleForm, PaiementForm, RecuperationForm, VariantesForm, VenteForm
 from .models import FOND_DE_CAISSE, ORDRE_TAILLES, SEUIL_STOCK_FAIBLE, Categorie, Modele, Taille, RecuperationEspeces, Reference, User, Vente, prix_remise
 
@@ -46,11 +48,12 @@ def stock_list(request):
         .order_by("modele__nom", "ordre_taille", "couleur__nom")
     )
     if q:
-        refs = refs.filter(designation__icontains=q)
+        trouves = codes.rechercher(q)
+        refs = refs.filter(pk__in=trouves)
         if epuises:
             # Une recherche précise retrouve aussi les anciens articles masqués (article déjà eu
             # qui revient lors d'un arrivage).
-            refs = (Reference.objects.filter(designation__icontains=q)
+            refs = (Reference.objects.filter(pk__in=trouves)
                     .select_related("categorie", "couleur", "modele")
                     .annotate(ordre_taille=Case(*[When(taille=t, then=i) for t, i in ORDRE_TAILLES.items()], default=99))
                     .order_by("modele__nom", "ordre_taille", "couleur__nom"))
@@ -97,7 +100,8 @@ def vendre(request, pk):
         # Vente en boutique : le mode de paiement est choisi sur l'écran suivant. Les ventes en
         # ligne arrivent de Shopify (depuis 2.2.0, plus de bouton « En ligne » dans le stock).
         url = reverse("paiement", args=[ref.pk])
-        return redirect(f"{url}?quantite={form.cleaned_data['quantite']}&remise_pct={form.cleaned_data['remise_pct']}")
+        retour = "&retour=scanner" if request.POST.get("retour") == "scanner" else ""
+        return redirect(f"{url}?quantite={form.cleaned_data['quantite']}&remise_pct={form.cleaned_data['remise_pct']}{retour}")
     messages.error(request, "Quantité ou solde invalide.")
     return redirect(request.POST.get("next") or "stock_list")
 
@@ -106,6 +110,8 @@ def vendre(request, pk):
 def paiement(request, pk):
     ref = get_object_or_404(Reference, pk=pk, active=True)
     donnees = request.POST if request.method == "POST" else request.GET
+    # Vente commencée sur l'écran Scanner : on y revient, prêt pour l'article suivant.
+    retour = "scanner" if donnees.get("retour") == "scanner" else "stock_list"
     form = PaiementForm(donnees)
     vente_form = VenteForm(donnees)
     if not vente_form.is_valid():
@@ -132,14 +138,15 @@ def paiement(request, pk):
                     request,
                     f"Vente en boutique enregistrée : {vente.quantite} × {ref}{solde} — {vente.get_paiement_display()}.",
                 )
-                return redirect("stock_list")
+                return redirect(retour)
         else:
             erreur = "Choisissez le mode de paiement et, pour un paiement mixte, le montant en espèces."
     return render(
         request,
         "stock/paiement.html",
         {"ref": ref, "quantite": quantite, "remise_pct": remise_pct, "prix": prix,
-         "total": prix * quantite, "erreur": erreur, "montant_especes": donnees.get("montant_especes", "")},
+         "total": prix * quantite, "erreur": erreur, "montant_especes": donnees.get("montant_especes", ""),
+         "retour": retour},
     )
 
 
@@ -235,6 +242,131 @@ def ajuster(request, pk):
     )
 
 
+def _tri_variantes(variantes):
+    return sorted(variantes, key=lambda v: (
+        v.designation if not v.modele_id else v.modele.nom, ORDRE_TAILLES.get(v.taille, 99),
+        v.couleur.nom if v.couleur else ""))
+
+
+@login_required
+def scanner(request):
+    """Écran de tous les jours : un scan (ou une recherche) mène à la fiche de l'article, d'où
+    l'on vend, ajuste ou imprime une étiquette. Un code inconnu peut être attribué aussitôt."""
+    q = request.GET.get("q", "").strip()
+    article = request.GET.get("article", "").strip()  # recherche de l'article d'un code inconnu
+    contexte = {"q": q, "article": article, "seuil": SEUIL_STOCK_FAIBLE}
+    toutes = Reference.objects.select_related("modele", "couleur", "categorie")
+    ref = codes.trouver(q) if q else None
+    if q and ref is None:
+        if codes.ressemble_a_un_code(q):
+            contexte["code_inconnu"] = codes.normaliser(q)
+            cherche = article
+        else:
+            cherche = q
+        if cherche:
+            # Articles en stock d'abord ; ceux à 0 restent trouvables (retour, réassort).
+            resultats = _tri_variantes(toutes.filter(pk__in=codes.rechercher(cherche), active=True))
+            resultats.sort(key=lambda v: v.quantite == 0)
+            if len(resultats) == 1 and "code_inconnu" not in contexte:
+                ref = resultats[0]
+            contexte.update(resultats=resultats[:60], nb_resultats=len(resultats), cherche=cherche)
+    if ref:
+        contexte["ref"] = ref
+        contexte["autres"] = _tri_variantes(
+            toutes.filter(modele_id=ref.modele_id, active=True).exclude(pk=ref.pk))
+    return render(request, "stock/scanner.html", contexte)
+
+
+@login_required
+@require_POST
+def code_barres(request, pk):
+    """Attribue le code scanné à un article, ou lui génère un code interne."""
+    ref = get_object_or_404(Reference, pk=pk)
+    if request.POST.get("action") == "generer":
+        if codes.generer(Reference.objects.filter(pk=pk)):
+            messages.success(request, f"Code interne créé pour « {ref} ». Imprimez son étiquette.")
+        else:
+            messages.info(request, "Cet article a déjà un code-barres.")
+    else:
+        try:
+            codes.attribuer(pk, request.POST.get("code", ""), request.user)
+            messages.success(request, f"Code attribué à « {ref} ». Il sera reconnu dès le prochain scan.")
+        except codes.CodeInvalide as e:
+            messages.error(request, str(e))
+    return redirect(f"{reverse('scanner')}?{urlencode({'q': ref.sku})}")
+
+
+# Formats d'étiquettes : planche A4 autocollante de 65, ou imprimante à rouleau.
+FORMATS_ETIQUETTES = {"a4": "Planche A4 · 65 étiquettes (38 × 21 mm)", "rouleau": "Rouleau · 50 × 30 mm"}
+MAX_ETIQUETTES = 650
+
+
+@login_required
+def etiquettes(request):
+    q = request.GET.get("q", "").strip()
+    choix = request.GET.get("choix", "")
+    nombres = {}
+    for morceau in request.GET.get("refs", "").split(","):
+        pk, _, n = morceau.partition(":")
+        if pk.isdigit() and n.isdigit():
+            nombres[int(pk)] = int(n)
+    en_stock = Reference.objects.filter(active=True, quantite__gt=0)
+    if nombres:
+        refs = Reference.objects.filter(pk__in=nombres)
+        choix = "refs"
+    elif q:
+        refs = Reference.objects.filter(active=True, pk__in=codes.rechercher(q))
+    elif choix == "sans_code":
+        refs = en_stock.filter(code_barres__isnull=True)
+    elif choix == "stock":
+        refs = en_stock
+    else:
+        choix, nombres = "recus", codes.recus_recemment()
+        refs = en_stock.filter(pk__in=nombres)
+    lignes = _tri_variantes(refs.select_related("modele", "couleur"))
+    for r in lignes:
+        r.nombre = nombres.get(r.pk, 0) if choix == "refs" else min(nombres.get(r.pk, 0), r.quantite)
+    return render(request, "stock/etiquettes.html", {
+        "lignes": lignes, "q": q, "choix": choix, "formats": FORMATS_ETIQUETTES,
+        "sans_code": en_stock.filter(code_barres__isnull=True).count(),
+    })
+
+
+@login_required
+@require_POST
+def codes_manquants(request):
+    n = codes.generer(Reference.objects.filter(active=True, quantite__gt=0))
+    messages.success(request, f"{n} code(s) interne(s) créé(s)." if n else "Tous les articles en stock ont déjà un code.")
+    return redirect(f"{reverse('etiquettes')}?choix=stock")
+
+
+@login_required
+@require_POST
+def imprimer_etiquettes(request):
+    nombres = {int(c[2:]): int(v) for c, v in request.POST.items()
+               if c.startswith("n_") and c[2:].isdigit() and v.isdigit() and len(v) < 5 and int(v)}
+    total = sum(nombres.values())
+    if not total or total > MAX_ETIQUETTES:
+        messages.error(request, f"Trop d'étiquettes d'un coup ({total}) : {MAX_ETIQUETTES} au maximum." if total
+                       else "Indiquez combien d'étiquettes imprimer pour au moins un article.")
+        return redirect("etiquettes")
+    # Un article sans code en reçoit un ici : une étiquette imprimée est toujours scannable.
+    codes.generer(Reference.objects.filter(pk__in=nombres))
+    liste = []
+    for ref in _tri_variantes(Reference.objects.filter(pk__in=nombres).select_related("modele", "couleur")):
+        ref.barres = codes.barres_ean13(ref.code_barres)
+        liste += [ref] * nombres[ref.pk]
+    format_choisi = request.POST.get("format") if request.POST.get("format") in FORMATS_ETIQUETTES else "a4"
+    debut = request.POST.get("debut", "")
+    vides = min(int(debut), 65) - 1 if format_choisi == "a4" and debut.isdigit() and int(debut) else 0
+    cases = [None] * vides + liste
+    par_page = 65 if format_choisi == "a4" else 1
+    return render(request, "stock/etiquettes_impression.html", {
+        "pages": [cases[i:i + par_page] for i in range(0, len(cases), par_page)],
+        "format": format_choisi, "total": total,
+    })
+
+
 @admin_required
 def modele_create(request):
     form = ModeleForm(request.POST or None)
@@ -305,8 +437,34 @@ def modele_edit(request, pk):
             messages.error(request, "Les quantités doivent être des nombres entiers positifs.")
         else:
             total = services.entree_en_stock(quantites, request.user)
-            messages.success(request, f"{total} pièce(s) entrée(s) en stock." if total else "Aucune quantité saisie.")
+            if total:
+                recus = ",".join(f"{pk}:{n}" for pk, n in quantites.items() if n)
+                messages.success(request, format_html(
+                    '{} pièce(s) entrée(s) en stock. <a href="{}?refs={}">Imprimer les étiquettes</a>',
+                    total, reverse("etiquettes"), recus))
+            else:
+                messages.success(request, "Aucune quantité saisie.")
             return redirect("modele_edit", pk=modele.pk)
+
+    if action == "codes":
+        erreurs = []
+        for v in variantes:
+            saisi = request.POST.get(f"c_{v.pk}", "").strip()
+            try:
+                if saisi:
+                    codes.attribuer(v.pk, saisi, request.user)
+                elif v.code_barres and f"c_{v.pk}" in request.POST and not v.a_code_interne:
+                    Reference.objects.filter(pk=v.pk).update(code_barres=None)
+            except codes.CodeInvalide as e:
+                erreurs.append(f"{v.libelle_variante} : {e}")
+        if "generer" in request.POST and not erreurs:
+            n = codes.generer(modele.variantes.all())
+            messages.success(request, f"{n} code(s) interne(s) créé(s)." if n else "Toutes les variantes ont déjà un code.")
+        elif not erreurs:
+            messages.success(request, "Codes-barres enregistrés.")
+        for e in erreurs:
+            messages.error(request, e)
+        return redirect("modele_edit", pk=modele.pk)
 
     return render(request, "stock/modele_edit.html", {
         "modele": modele, "form": form, "variantes_form": variantes_form, "variantes": variantes,
