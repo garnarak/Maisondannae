@@ -1,10 +1,12 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Scanner{% endblock %}
 {% block content %}
 <form method="get" class="scan" role="search">
   <input type="search" name="q" autofocus autocomplete="off" aria-label="Scanner ou rechercher un article" placeholder="Scannez, ou tapez un nom, une couleur, un SKU…">
   <button class="primary">Rechercher</button>
 </form>
+<button type="button" class="primary block bouton-camera" data-camera>Scanner avec l'appareil photo</button>
 
 {% if ref %}
 <section class="card fiche">
@@ -49,9 +51,10 @@
       <button class="primary" name="action" value="generer">Générer un code interne</button>
     </form>
     <form method="post" action="{% url 'code_barres' ref.pk %}" class="attribution">{% csrf_token %}
-      <input name="code" data-code maxlength="40" autocomplete="off" required aria-label="Code du fournisseur" placeholder="ou scannez ici le code du fournisseur">
+      <input name="code" id="code-fournisseur" data-code maxlength="40" autocomplete="off" required aria-label="Code du fournisseur" placeholder="ou scannez ici le code du fournisseur">
       <button>Attribuer</button>
     </form>
+    <button type="button" data-camera="code-fournisseur">Lire le code du fournisseur avec l'appareil photo</button>
   </div>
   {% endif %}
 </section>
@@ -99,4 +102,12 @@
   <p class="muted scan-aide">Scannez l'étiquette d'un article pour voir son prix, son stock et ses autres tailles, ou pour le vendre.</p>
   {% endif %}
 {% endif %}
+
+<dialog id="camera" class="camera" aria-label="Scanner avec l'appareil photo">
+  <video playsinline muted></video>
+  <div class="camera-cadre"></div>
+  <p data-info role="status"></p>
+  <button type="button" data-fermer>Fermer</button>
+</dialog>
+<script src="{% static 'js/camera.js' %}" data-scanner="{% url 'scanner' %}" data-zxing="{% static 'js/zxing/zxing_reader.js' %}" data-wasm="{% static 'js/zxing/zxing_reader.wasm' %}"></script>
 {% endblock %}

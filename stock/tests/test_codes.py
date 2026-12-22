@@ -73,6 +73,11 @@ class CodesBarresTests(TestCase):
         self.assertContains(r, "Autres tailles")
         self.assertNotContains(r, "31,17")
 
+    def test_bouton_appareil_photo_pour_tous(self):
+        for compte in (self.vendeuse, self.admin):
+            self.client.force_login(compte)
+            self.assertContains(self.client.get(reverse("scanner")), "Scanner avec l'appareil photo")
+
     def test_code_inconnu_puis_attribution(self):
         r = self.scan("4006381333931")
         self.assertContains(r, "Code inconnu")

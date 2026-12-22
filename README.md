@@ -50,6 +50,9 @@ Tests : `.venv/bin/python manage.py test`
 - **Étiquettes** : onglet **Étiquettes**, rouleau 50 × 30 mm (par défaut), rouleau Brother 62 × 29 mm
   (DK-11209) ou planche A4 de 65 (38,1 × 21,2 mm).
   Imprimer à l'échelle **100 %**, sans marges.
+- **Appareil photo** : onglet Scanner → « Scanner avec l'appareil photo » (décodeur
+  [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) 3.1.9, licence MIT, dans `static/js/zxing/`).
+  L'image est analysée sur le téléphone, sans être enregistrée ni envoyée.
 - **Lecteur** : tout lecteur USB ou Bluetooth en mode « clavier » (HID), lisant l'EAN-8 et l'EAN-13, réglé pour envoyer
   **Entrée** après chaque code. Le SKU reste le lien avec Shopify ; les codes-barres n'y sont pas envoyés.
 
