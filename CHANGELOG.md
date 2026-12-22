@@ -10,7 +10,7 @@ Le suffixe `-beta` indique une version de test.
 ## 2.4.0 — à publier
 
 - Codes-barres : chaque variante peut porter le code du fournisseur (scanné une fois pour
-  l'attribuer) ou, à défaut, un code interne EAN-13 généré par l'outil
+  l'attribuer) ou, à défaut, un code interne à 8 chiffres (EAN-8) généré par l'outil
 - Nouvel onglet « Scanner » : un scan ouvre la fiche de l'article (prix, stock, autres tailles
   et couleurs), d'où l'on vend, ajuste ou imprime une étiquette ; un code inconnu peut être
   attribué aussitôt à un article

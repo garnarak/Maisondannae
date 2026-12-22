@@ -1,8 +1,9 @@
-"""Codes-barres : codes internes, lecture des scans, recherche d'articles et dessin EAN-13.
+"""Codes-barres : codes internes, lecture des scans, recherche d'articles et dessin EAN.
 
 Un article porte soit le code du fournisseur (scanné une fois pour l'attribuer), soit un code
-interne au format EAN-13. Les codes commençant par 20 sont réservés par la norme GS1 à l'usage
-interne des magasins : ils ne peuvent pas être confondus avec le code d'un fabricant.
+interne au format EAN-8, court et donc bien lisible sur une petite étiquette. Les EAN-8 commençant
+par 2 sont réservés par la norme GS1 à l'usage interne des magasins : ils ne peuvent pas être
+confondus avec le code d'un fabricant.
 """
 
 import datetime
@@ -14,7 +15,7 @@ from django.utils import timezone
 
 from .models import Ajustement, Reference
 
-PREFIXE_INTERNE = "2000"  # suivi du numéro de la variante sur 8 chiffres, puis de la clé
+PREFIXE_INTERNE = "2"  # suivi du numéro de la variante sur 6 chiffres, puis de la clé
 
 # Rangée des chiffres d'un clavier français : un lecteur réglé en clavier américain y tape
 # « &é"'( » au lieu de « 12345 » (« - » et « _ » sur PC, « § » et « ! » sur Mac et iPad).
@@ -52,13 +53,13 @@ def ressemble_a_un_code(texte):
 
 
 def code_interne(reference_id):
-    base = f"{PREFIXE_INTERNE}{reference_id:08d}"
+    base = f"{PREFIXE_INTERNE}{reference_id:06d}"
     return base + cle_ean(base)
 
 
 def _variante_du_code_interne(code):
-    if len(code) == 13 and code.startswith(PREFIXE_INTERNE) and ean_valide(code):
-        return int(code[4:12])
+    if len(code) == 8 and code.startswith(PREFIXE_INTERNE) and ean_valide(code):
+        return int(code[1:7])
     return None
 
 
@@ -148,24 +149,31 @@ def recus_recemment(jours=7):
     return recus
 
 
-# --- Dessin EAN-13 -------------------------------------------------------------------------------
+# --- Dessin EAN-8 et EAN-13 ----------------------------------------------------------------------
 
 _L = ["0001101", "0011001", "0010011", "0111101", "0100011", "0110001", "0101111", "0111011", "0110111", "0001011"]
 _PARITES = ["LLLLLL", "LLGLGG", "LLGGLG", "LLGGGL", "LGLLGG", "LGGLLG", "LGGGLL", "LGLGLG", "LGLGGL", "LGGLGL"]
 
 
-def modules_ean13(code):
-    """Les 95 modules (0 = blanc, 1 = noir) d'un EAN-13."""
+def modules_ean(code):
+    """Les modules (0 = blanc, 1 = noir) d'un EAN-8 (67) ou d'un EAN-13 (95)."""
     droite = [m.translate(str.maketrans("01", "10")) for m in _L]
+    if len(code) == 8:
+        return f"101{''.join(_L[int(c)] for c in code[:4])}01010{''.join(droite[int(c)] for c in code[4:])}101"
     gauche = "".join(
         _L[int(c)] if p == "L" else droite[int(c)][::-1] for c, p in zip(code[1:7], _PARITES[int(code[0])])
     )
     return f"101{gauche}01010{''.join(droite[int(c)] for c in code[7:])}101"
 
 
-def barres_ean13(code):
-    """Barres noires [(position, largeur)] en modules, marge blanche de 11 modules comprise ;
-    None si le code n'est pas un EAN-13 (code fournisseur d'un autre format)."""
-    if not (len(code or "") == 13 and ean_valide(code)):
+def dessin_ean(code):
+    """Largeur totale et barres noires [(position, largeur)] en modules, marges blanches comprises
+    (7 modules de chaque côté pour un EAN-8 ; 11 et 7 pour un EAN-13). None si le code n'est ni
+    un EAN-8 ni un EAN-13 (code fournisseur d'un autre format)."""
+    if not (len(code or "") in (8, 13) and ean_valide(code)):
         return None
-    return [(11 + m.start(), len(m.group())) for m in re.finditer("1+", modules_ean13(code))]
+    modules, marge = modules_ean(code), 7 if len(code) == 8 else 11
+    return {
+        "largeur": marge + len(modules) + 7,
+        "barres": [(marge + m.start(), len(m.group())) for m in re.finditer("1+", modules)],
+    }

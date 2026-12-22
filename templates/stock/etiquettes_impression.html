@@ -24,7 +24,7 @@
   {% else %}
   .page { width: 50mm; height: 30mm; }
   .etiquette { height: 30mm; padding: 1.5mm 2mm; } .nom { font-size: 8.5pt; } .detail { font-size: 9.5pt; } .chiffres { font-size: 7.5pt; margin-top: .6mm; }
-  svg { width: 42.375mm; height: 13mm; margin-top: .8mm; }
+  svg { width: 42.375mm; height: 13mm; margin-top: .8mm; } svg.m81 { width: 40.5mm; }
   {% endif %}
   @media print { .barre { display: none; } body { background: none; } .page { margin: 0; } }
 </style>
@@ -36,7 +36,7 @@
   {% for r in page %}<div class="etiquette">{% if r %}
     <div class="nom">{{ r.modele.nom }}</div>
     <div class="detail"><span>{{ r.libelle_variante }}</span><b>{{ r.prix_vente|floatformat:"2g" }} €</b></div>
-    {% if r.barres %}<svg viewBox="0 0 113 10" preserveAspectRatio="none" shape-rendering="crispEdges" role="img" aria-label="Code-barres {{ r.code_barres }}">{% for x, l in r.barres %}<rect x="{{ x }}" width="{{ l }}" height="10"/>{% endfor %}</svg>{% endif %}
+    {% if r.dessin %}<svg class="m{{ r.dessin.largeur }}" viewBox="0 0 {{ r.dessin.largeur }} 10" preserveAspectRatio="none" shape-rendering="crispEdges" role="img" aria-label="Code-barres {{ r.code_barres }}">{% for x, l in r.dessin.barres %}<rect x="{{ x }}" width="{{ l }}" height="10"/>{% endfor %}</svg>{% endif %}
     <div class="chiffres">{{ r.code_barres }}</div>
   {% endif %}</div>{% endfor %}
 </div>{% endfor %}

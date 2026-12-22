@@ -33,6 +33,12 @@ class CodesBarresTests(TestCase):
         self.assertTrue(self.m_noir.a_code_interne)
         self.assertEqual(codes.trouver(self.m_noir.code_barres), self.m_noir)
 
+    def test_code_interne_a_8_chiffres(self):
+        self.assertEqual([codes.code_interne(n) for n in (1, 12, 150, 999999)], ["20000011", "20000127", "20001506", "29999996"])
+        self.assertEqual(codes.dessin_ean("20000127")["largeur"], 81)
+        self.assertEqual(codes.dessin_ean("4006381333931")["largeur"], 113)
+        self.assertIsNone(codes.dessin_ean("ABC-12345"))
+
     def test_generer_garde_le_code_fournisseur(self):
         codes.attribuer(self.m_noir.pk, "4006381333931", self.vendeuse)
         codes.generer(Reference.objects.all())

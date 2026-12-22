@@ -134,7 +134,7 @@ class Reference(models.Model):
         "SKU", max_length=40, unique=True, null=True, blank=True,
         help_text="Code commun avec la boutique en ligne. Généré automatiquement s'il est vide.",
     )
-    # Code du fournisseur ou, à défaut, code interne EAN-13 (voir codes.py). Vide tant qu'aucun
+    # Code du fournisseur ou, à défaut, code interne EAN-8 (voir codes.py). Vide tant qu'aucun
     # n'est attribué ; le SKU reste le lien avec Shopify.
     code_barres = models.CharField(
         "code-barres", max_length=40, unique=True, null=True, blank=True,

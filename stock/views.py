@@ -354,7 +354,7 @@ def imprimer_etiquettes(request):
     codes.generer(Reference.objects.filter(pk__in=nombres))
     liste = []
     for ref in _tri_variantes(Reference.objects.filter(pk__in=nombres).select_related("modele", "couleur")):
-        ref.barres = codes.barres_ean13(ref.code_barres)
+        ref.dessin = codes.dessin_ean(ref.code_barres)
         liste += [ref] * nombres[ref.pk]
     format_choisi = request.POST.get("format") if request.POST.get("format") in FORMATS_ETIQUETTES else "a4"
     debut = request.POST.get("debut", "")
