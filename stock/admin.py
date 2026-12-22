@@ -97,12 +97,13 @@ class ModeleAdmin(admin.ModelAdmin):
 
 @admin.register(Reference)
 class ReferenceAdmin(admin.ModelAdmin):
-    list_display = ["designation", "categorie", "taille", "couleur", "sku", "prix_vente", "quantite", "active"]
+    list_display = ["designation", "categorie", "taille", "couleur", "sku", "code_barres", "prix_vente", "quantite", "active"]
     list_filter = [VariantesAffichage, "categorie", "taille", "couleur"]
-    search_fields = ["designation", "sku"]
-    fields = ["modele", "taille", "couleur", "sku", "quantite", "active"]
-    # Le modèle porte nom, prix et coût ; la quantité passe par les ventes et ajustements.
-    readonly_fields = ["modele", "taille", "couleur", "quantite"]
+    search_fields = ["designation", "sku", "code_barres"]
+    fields = ["modele", "taille", "couleur", "sku", "code_barres", "quantite", "active"]
+    # Le modèle porte nom, prix et coût ; la quantité passe par les ventes et ajustements. Le
+    # code-barres se saisit dans l'outil (page du modèle ou Scanner), qui le contrôle.
+    readonly_fields = ["modele", "taille", "couleur", "code_barres", "quantite"]
 
     def has_add_permission(self, request):
         return False
@@ -111,7 +112,7 @@ class ReferenceAdmin(admin.ModelAdmin):
 @admin.register(Vente)
 class VenteAdmin(admin.ModelAdmin):
     list_display = [
-        "date", "reference", "quantite", "prix_catalogue", "remise_pct", "prix_unitaire", "cout_unitaire", "canal", "paiement", "montant_especes", "vendeur", "saisie_par"
+        "date", "reference", "quantite", "prix_catalogue", "remise_pct", "prix_unitaire", "cout_unitaire", "canal", "paiement", "montant_especes", "vendeur", "saisie_par", "panier"
     ]
     list_filter = ["canal", "paiement", "remise_pct", "date"]
     date_hierarchy = "date"

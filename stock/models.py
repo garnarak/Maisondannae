@@ -134,6 +134,12 @@ class Reference(models.Model):
         "SKU", max_length=40, unique=True, null=True, blank=True,
         help_text="Code commun avec la boutique en ligne. Généré automatiquement s'il est vide.",
     )
+    # Code du fournisseur ou, à défaut, code interne EAN-8 (voir codes.py). Vide tant qu'aucun
+    # n'est attribué ; le SKU reste le lien avec Shopify.
+    code_barres = models.CharField(
+        "code-barres", max_length=40, unique=True, null=True, blank=True,
+        help_text="Code du fournisseur, ou code interne généré par l'outil.",
+    )
     # Lien avec la variante Shopify de même SKU, renseigné à la première synchronisation.
     shopify_variant_id = models.CharField(max_length=80, blank=True, editable=False)
     shopify_inventory_item_id = models.CharField(max_length=80, blank=True, editable=False)
@@ -173,6 +179,12 @@ class Reference(models.Model):
         if self.couleur_id:
             morceaux.append(self.couleur.nom)
         return " · ".join(morceaux) or "Taille unique"
+
+    @property
+    def a_code_interne(self):
+        from . import codes  # import tardif : codes importe les modèles
+
+        return bool(self.pk and self.code_barres == codes.code_interne(self.pk))
 
     @property
     def est_unique(self):
@@ -223,6 +235,21 @@ class Reference(models.Model):
         return [(pct, prix_remise(self.prix_vente, pct)) for pct in REMISES]
 
 
+class Panier(models.Model):
+    """Panier encaissé : regroupe les ventes payées ensemble par une cliente."""
+
+    date = models.DateTimeField(default=timezone.now)
+    vendeur = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="paniers")
+    # Identifiant du panier en cours : un double appui sur « Payer » ne l'enregistre qu'une fois.
+    jeton = models.CharField(max_length=40, unique=True, editable=False)
+
+    class Meta:
+        ordering = ["-date"]
+
+    def __str__(self):
+        return f"Panier n° {self.pk}"
+
+
 class Vente(models.Model):
     class Canal(models.TextChoices):
         MAGASIN = "magasin", "Boutique"
@@ -260,6 +287,8 @@ class Vente(models.Model):
         "montant en espèces", max_digits=10, decimal_places=2, default=0,
         help_text="Part du total payée en espèces.",
     )
+    # Ventes payées ensemble (vide pour une vente à l'unité ou en ligne).
+    panier = models.ForeignKey(Panier, on_delete=models.SET_NULL, null=True, blank=True, related_name="ventes")
     # Ventes créées à partir d'une commande Shopify : commande et ligne d'origine.
     commande_shopify = models.ForeignKey(
         "CommandeShopify", on_delete=models.SET_NULL, null=True, blank=True, related_name="ventes",

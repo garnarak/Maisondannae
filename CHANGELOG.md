@@ -7,6 +7,25 @@ Les numéros suivent le principe `MAJEUR.MINEUR.CORRECTIF` :
 
 Le suffixe `-beta` indique une version de test.
 
+## 2.4.0 — 22/12/2026
+
+- Codes-barres : chaque variante peut porter le code du fournisseur (scanné une fois pour
+  l'attribuer) ou, à défaut, un code interne à 8 chiffres (EAN-8) généré par l'outil
+- Nouvel onglet « Scanner » : un scan ouvre la fiche de l'article (prix, stock, autres tailles
+  et couleurs), d'où l'on vend, ajuste ou imprime une étiquette ; un code inconnu peut être
+  attribué aussitôt à un article
+- Bouton « Scanner avec l'appareil photo » dans l'onglet Scanner, pour tous les comptes : lit le
+  code avec un iPhone, sans lecteur ; l'image reste sur le téléphone
+- Nouvel onglet « Panier », pour tous les comptes : chaque scan ajoute un article, avec quantité et
+  solde par article (ou pour tout le panier), puis un seul paiement. Le stock diminue à la
+  validation ; si un article manque, rien n'est enregistré
+- Ventes : les articles d'un même panier portent son numéro et comptent pour une seule vente ;
+  corriger le paiement corrige tout le panier
+- Nouvel onglet « Étiquettes » : impression sur rouleau (50 × 30 mm par défaut, ou
+  62 × 29 mm Brother) ou sur planche A4 de 65, proposée aussi après chaque entrée en stock
+- Recherche du stock : plusieurs mots dans n'importe quel ordre, sans tenir compte des accents,
+  y compris par couleur, taille, SKU ou code-barres
+
 ## 2.3.0 — 26/11/2026
 
 - Soldes : −15 % et −25 % s'ajoutent aux soldes existants (−10, −20, −30, −40, −50, −70 %),

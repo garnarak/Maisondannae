@@ -19,6 +19,10 @@ ajustements de stock et synthèse mensuelle de la marge. Utilisable sur ordinate
 - **Vente** : bouton « Vendre » sur la liste du stock. La vente décrémente le stock et
   fige le prix de vente et le coût d'achat du moment, pour que la marge passée ne change
   pas si les prix évoluent.
+- **Panier** : plusieurs articles payés ensemble. Une vente par article est enregistrée (la marge et
+  le stock restent suivis par article), reliées par le numéro du panier : tout, ou rien si un
+  article manque. Un paiement mixte est réparti dans l'ordre : espèces d'abord, puis carte. Le
+  panier en cours est propre à chaque appareil et ne réserve pas le stock.
 - **Solde** : au moment de la vente, le vendeur peut appliquer −10, −15, −20, −25, −30, −40,
   −50 ou −70 % au prix de vente (arrondi au centime). La marge est calculée sur le prix encaissé.
 - **Ajustement** : réception, casse, inventaire… Tracé avec un motif, mais n'entre pas
@@ -40,6 +44,21 @@ Puis ouvrir http://127.0.0.1:8000. Les autres comptes se créent dans
 **Administration → Utilisateurs** (rôle « Restreint » par défaut).
 
 Tests : `.venv/bin/python manage.py test`
+
+## Codes-barres
+
+- **Code du fournisseur** : le scanner dans l'onglet **Scanner** (« code inconnu » → choisir
+  l'article) ou sur la page du modèle.
+- **Pas de code** : « Générer un code interne ». Format EAN-8 (8 chiffres), préfixe 2 (réservé par GS1 à
+  l'usage interne des magasins), construit sur le numéro de la variante : il ne change jamais.
+- **Étiquettes** : onglet **Étiquettes**, rouleau 50 × 30 mm (par défaut), rouleau Brother 62 × 29 mm
+  (DK-11209) ou planche A4 de 65 (38,1 × 21,2 mm).
+  Imprimer à l'échelle **100 %**, sans marges.
+- **Appareil photo** : onglet Scanner → « Scanner avec l'appareil photo » (décodeur
+  [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) 3.1.9, licence MIT, dans `static/js/zxing/`).
+  L'image est analysée sur le téléphone, sans être enregistrée ni envoyée.
+- **Lecteur** : tout lecteur USB ou Bluetooth en mode « clavier » (HID), lisant l'EAN-8 et l'EAN-13, réglé pour envoyer
+  **Entrée** après chaque code. Le SKU reste le lien avec Shopify ; les codes-barres n'y sont pas envoyés.
 
 ## Import / export Excel
 

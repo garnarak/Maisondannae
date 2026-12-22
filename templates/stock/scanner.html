@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}Scanner{% endblock %}
+{% block content %}
+<form method="get" class="scan" role="search">
+  <input type="search" name="q" autofocus autocomplete="off" aria-label="Scanner ou rechercher un article" placeholder="Scannez, ou tapez un nom, une couleur, un SKU…">
+  <button class="primary">Rechercher</button>
+</form>
+<button type="button" class="primary block bouton-camera" data-camera>Scanner avec l'appareil photo</button>
+
+{% if pieces_au_panier %}<a class="rappel-panier" href="{% url 'panier' %}"><span>Panier en cours : {{ pieces_au_panier }} article{{ pieces_au_panier|pluralize }}</span><b>Voir et encaisser</b></a>{% endif %}
+
+{% if ref %}
+<section class="card fiche">
+  <div class="fiche-tete">
+    <div>
+      <p class="muted fiche-categorie">{{ ref.categorie.nom|default:"Sans catégorie" }}</p>
+      <h1>{{ ref.modele.nom }}</h1>
+      <p class="lead fiche-variante">{{ ref.libelle_variante }}{% if not ref.active %} <span class="badge">masqué</span>{% endif %}</p>
+    </div>
+    <div class="fiche-prix">
+      <strong>{{ ref.prix_vente|floatformat:"2g" }} €</strong>
+      <span class="qty big {% if ref.quantite == 0 %}zero{% elif ref.quantite <= seuil %}low{% endif %}">{{ ref.quantite }} en stock</span>
+    </div>
+  </div>
+
+  {% if ref.active and ref.quantite %}
+  <form method="post" action="{% url 'panier_ajouter' ref.pk %}" class="fiche-vente">{% csrf_token %}
+    <input type="hidden" name="retour" value="scanner">
+    <label>Quantité <input type="number" name="quantite" value="1" min="1" max="{{ ref.quantite }}" inputmode="numeric"></label>
+    <label>Solde <select name="remise_pct">
+      <option value="0" selected>Prix normal</option>
+      {% for pct, prix in ref.prix_soldes %}<option value="{{ pct }}">−{{ pct }} % · {{ prix|floatformat:"2g" }} €</option>{% endfor %}
+    </select></label>
+    <button class="primary">Ajouter au panier</button>
+    <button class="vendre-seul" formaction="{% url 'vendre' ref.pk %}">Vendre seul</button>
+  </form>
+  {% else %}
+  <p class="msg msg-error">Plus de pièce en stock. Si vous avez l'article en main, corrigez le stock avec « Ajuster ».</p>
+  {% endif %}
+
+  <div class="fiche-actions">
+    <a class="button" href="{% url 'ajuster' ref.pk %}">Ajuster le stock</a>
+    <a class="button" href="{% url 'etiquettes' %}?refs={{ ref.pk }}:1">Imprimer une étiquette</a>
+    {% if user.is_admin %}<a class="button" href="{% url 'modele_edit' ref.modele_id %}">Modifier</a>{% endif %}
+  </div>
+
+  {% if ref.code_barres %}
+  <p class="muted">{% if ref.a_code_interne %}Code interne{% else %}Code fournisseur{% endif %} : <code>{{ ref.code_barres }}</code> · SKU : <code>{{ ref.sku }}</code></p>
+  {% else %}
+  <div class="sans-code">
+    <p><strong>Cet article n'a pas encore de code-barres.</strong></p>
+    <form method="post" action="{% url 'code_barres' ref.pk %}">{% csrf_token %}
+      <button class="primary" name="action" value="generer">Générer un code interne</button>
+    </form>
+    <form method="post" action="{% url 'code_barres' ref.pk %}" class="attribution">{% csrf_token %}
+      <input name="code" id="code-fournisseur" data-code maxlength="40" autocomplete="off" required aria-label="Code du fournisseur" placeholder="ou scannez ici le code du fournisseur">
+      <button>Attribuer</button>
+    </form>
+    <button type="button" data-camera="code-fournisseur">Lire le code du fournisseur avec l'appareil photo</button>
+  </div>
+  {% endif %}
+</section>
+
+{% if autres %}
+<h2>Autres tailles et couleurs</h2>
+<div class="autres">
+  {% for v in autres %}
+  <a class="autre" href="{% url 'scanner' %}?q={{ v.sku|urlencode }}"><span>{{ v.libelle_variante }}</span>
+    <span class="qty {% if v.quantite == 0 %}zero{% elif v.quantite <= seuil %}low{% endif %}">{{ v.quantite }}</span></a>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% else %}
+  {% if code_inconnu %}
+  <section class="card">
+    <h1>Code inconnu</h1>
+    <p>Le code <code>{{ code_inconnu }}</code> n'est attribué à aucun article. Retrouvez l'article pour lui attribuer ce code : il sera reconnu dès le prochain scan.</p>
+    <form method="get" class="attribution">
+      <input type="hidden" name="q" value="{{ code_inconnu }}">
+      <input type="search" name="article" value="{{ article }}" aria-label="Nom de l'article" placeholder="Nom de l'article, couleur, taille…">
+      <button>Chercher</button>
+    </form>
+  </section>
+  {% endif %}
+  {% if cherche %}
+  <h2>{{ nb_resultats }} article{{ nb_resultats|pluralize }} pour « {{ cherche }} »</h2>
+  <div class="autres">
+    {% for v in resultats %}
+      {% if code_inconnu %}
+      <form method="post" action="{% url 'code_barres' v.pk %}" class="autre">{% csrf_token %}
+        <input type="hidden" name="code" value="{{ code_inconnu }}">
+        <span>{{ v.designation }}{% if v.code_barres %} <small class="muted">a déjà un code{% if v.a_code_interne %} interne{% endif %}</small>{% endif %}</span>
+        <button>Attribuer</button>
+      </form>
+      {% else %}
+      <a class="autre" href="{% url 'scanner' %}?q={{ v.sku|urlencode }}"><span>{{ v.designation }}<small class="muted">{{ v.prix_vente|floatformat:"2g" }} €</small></span>
+        <span class="qty {% if v.quantite == 0 %}zero{% elif v.quantite <= seuil %}low{% endif %}">{{ v.quantite }}</span></a>
+      {% endif %}
+    {% empty %}<p class="muted">Aucun article ne correspond. Essayez un seul mot du nom.</p>{% endfor %}
+  </div>
+  {% if nb_resultats > 60 %}<p class="muted">Seuls les 60 premiers sont affichés : ajoutez un mot pour préciser.</p>{% endif %}
+  {% elif not code_inconnu %}
+  <p class="muted scan-aide">Scannez l'étiquette d'un article pour voir son prix, son stock et ses autres tailles, ou pour le vendre.</p>
+  {% endif %}
+{% endif %}
+
+{% include "stock/_camera.html" %}
+{% endblock %}

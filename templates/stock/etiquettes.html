@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Étiquettes{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <h1>Étiquettes</h1>
+  <form method="get" class="search">
+    <input type="search" name="q" value="{{ q }}" placeholder="Rechercher un article…" aria-label="Rechercher">
+  </form>
+</div>
+<div class="bascule">
+  <a class="button {% if choix == 'recus' and not q %}primary{% endif %}" href="{% url 'etiquettes' %}">Reçus ces 7 derniers jours</a>
+  <a class="button {% if choix == 'sans_code' %}primary{% endif %}" href="?choix=sans_code">Sans code ({{ sans_code }})</a>
+  <a class="button {% if choix == 'stock' %}primary{% endif %}" href="?choix=stock">Tout le stock</a>
+  {% if sans_code %}
+  <form method="post" action="{% url 'codes_manquants' %}">{% csrf_token %}<button>Générer les {{ sans_code }} codes manquants</button></form>
+  {% endif %}
+</div>
+
+{% if lignes %}
+<form method="post" action="{% url 'imprimer_etiquettes' %}" target="_blank" id="impression">{% csrf_token %}
+  <div class="card reglages">
+    <label>Format <select name="format">{% for cle, nom in formats.items %}<option value="{{ cle }}">{{ nom }}</option>{% endfor %}</select></label>
+    <label id="case-debut" hidden>1re case libre de la planche <input type="number" name="debut" value="1" min="1" max="65" inputmode="numeric"></label>
+    <button type="button" id="remplir">Une par pièce en stock</button>
+    <button class="primary">Préparer <span id="total"></span></button>
+  </div>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Article</th><th>Code-barres</th><th class="num">Stock</th><th class="num">Étiquettes</th></tr></thead>
+    <tbody>
+    {% for r in lignes %}
+      <tr>
+        <td data-label="Article"><span><span class="designation">{{ r.modele.nom }}</span> {% if not r.est_unique %}<span class="variante">{{ r.libelle_variante }}</span>{% endif %}</span></td>
+        <td data-label="Code-barres">{% if r.code_barres %}<code>{{ r.code_barres }}</code>{% else %}<span class="muted">créé à l'impression</span>{% endif %}</td>
+        <td class="num" data-label="Stock">{{ r.quantite }}</td>
+        <td class="num" data-label="Étiquettes"><input class="nombre" type="number" name="n_{{ r.pk }}" value="{{ r.nombre }}" min="0" max="999" data-stock="{{ r.quantite }}" inputmode="numeric" aria-label="Étiquettes, {{ r.designation }}"></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</form>
+<script>
+  (function () {
+    var f = document.getElementById("impression"), cases = f.querySelectorAll(".nombre");
+    function total() {
+      var t = 0;
+      cases.forEach(function (c) { t += parseInt(c.value, 10) || 0; });
+      document.getElementById("total").textContent = t + " étiquette" + (t > 1 ? "s" : "");
+    }
+    f.addEventListener("input", total);
+    document.getElementById("remplir").addEventListener("click", function () {
+      cases.forEach(function (c) { c.value = c.dataset.stock; });
+      total();
+    });
+    f.elements.format.addEventListener("change", function () {
+      document.getElementById("case-debut").hidden = this.value !== "a4";
+    });
+    // Seules les lignes utiles sont envoyées (le serveur limite le nombre de champs).
+    f.addEventListener("submit", function () {
+      cases.forEach(function (c) { c.disabled = !(parseInt(c.value, 10) > 0); });
+      setTimeout(function () { cases.forEach(function (c) { c.disabled = false; }); }, 0);
+    });
+    total();
+  })();
+</script>
+{% else %}
+<p class="muted">{% if q %}Aucun article pour « {{ q }} ».{% elif choix == "sans_code" %}Tous les articles en stock ont un code.{% else %}Aucun article ici. Affichez « Tout le stock » ou cherchez un article.{% endif %}</p>
+{% endif %}
+{% endblock %}

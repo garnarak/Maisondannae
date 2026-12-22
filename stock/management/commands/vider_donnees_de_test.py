@@ -1,7 +1,7 @@
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
-from stock.models import Ajustement, RecuperationEspeces, Reference, Vente
+from stock.models import Ajustement, Panier, RecuperationEspeces, Reference, Vente
 
 
 class Command(BaseCommand):
@@ -19,6 +19,7 @@ class Command(BaseCommand):
         tables = [
             ("récupérations d'espèces", RecuperationEspeces),
             ("ventes", Vente),
+            ("paniers", Panier),
             ("ajustements de stock", Ajustement),
             ("références", Reference),
         ]
