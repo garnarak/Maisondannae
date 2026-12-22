@@ -10,6 +10,7 @@ urlpatterns = [
     path("admin/excel/export-ventes/", admin_excel.export_ventes, name="excel_export_ventes"),
     path("admin/excel/import-stock/", admin_excel.import_stock, name="excel_import_stock"),
     path("admin/shopify/", admin_shopify.accueil, name="shopify_accueil"),
+    path("admin/shopify/creer/", admin_shopify.creer, name="shopify_creer"),
     path("admin/shopify/<slug:nom>/", admin_shopify.action, name="shopify_action"),
     path("admin/", admin.site.urls),
     path("shopify/notifications/", admin_shopify.notifications, name="shopify_notifications"),

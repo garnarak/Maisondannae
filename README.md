@@ -113,6 +113,14 @@ L'outil fait foi pour le stock et les prix ; la boutique Shopify suit automatiqu
   (il disparaît de la boutique en ligne) ; s'il revient en stock, il retrouve son statut d'avant.
 - Si Shopify est injoignable, la vente est tout de même enregistrée ; l'écart est noté dans
   Administration → Shopify, où le bouton « Tout renvoyer à Shopify » le corrige.
+- **Contrôle quotidien** : chaque jour, à la première page ouverte, l'outil compare tout le site
+  à son stock. Il remet les bonnes quantités sur le site (une quantité changée à la main dans
+  Shopify ne tient donc pas plus d'une journée) et signale ce qu'il ne peut pas corriger seul :
+  variante en ligne sans SKU ou avec un SKU inconnu, SKU en double, article en stock absent du
+  site. Résultat en haut d'Administration → Shopify (bouton « Contrôler maintenant ») et par
+  e-mail aux administrateurs (voir « Alertes par e-mail »). Une commande en ligne refusée
+  (article à 0, SKU inconnu) envoie aussi un e-mail. `SHOPIFY_CONTROLE_QUOTIDIEN=0` le désactive ;
+  `python manage.py controler_shopify` le lance depuis une tâche planifiée Render.
 
 ### Mise en place (une seule fois)
 
@@ -133,9 +141,11 @@ L'outil fait foi pour le stock et les prix ; la boutique Shopify suit automatiqu
    `SHOPIFY_ACCESS_TOKEN` et son secret dans `SHOPIFY_WEBHOOK_SECRET`.)
 4. Dans l'outil, **Administration → Shopify** :
    - **Tester la connexion** ;
-   - **Créer les produits manquants** : chaque modèle est créé dans Shopify **en brouillon**,
-     avec ses tailles, couleurs, prix, SKU et quantités (photos et descriptions à ajouter
-     dans Shopify, puis publier) ; les produits déjà présents avec le même SKU sont simplement liés ;
+   - **Créer les produits manquants** : la page liste d'abord les modèles en stock absents du
+     site ; ceux qui ressemblent à un produit déjà en ligne sont décochés (c'est souvent le même
+     article : reprendre l'ancienne fiche, ou relier le produit par son SKU). Les modèles cochés
+     sont créés dans Shopify **en brouillon**, avec leurs tailles, couleurs, prix, SKU et
+     quantités (photos et descriptions à ajouter dans Shopify, puis publier) ;
    - **Recevoir les commandes** : abonne l'outil aux commandes, annulations et remboursements.
 
 ### Ajouter une taille ou une couleur à un article déjà dans Shopify
@@ -143,8 +153,8 @@ L'outil fait foi pour le stock et les prix ; la boutique Shopify suit automatiqu
 L'outil ne modifie jamais un produit existant de Shopify (photos et descriptions restent
 intactes). Après avoir ajouté la variante dans l'outil :
 
-- produit **pas encore en vente** : le supprimer dans Shopify, puis cliquer sur
-  « Créer les produits manquants » ;
+- produit **pas encore en vente** : le supprimer dans Shopify, puis passer par
+  « Créer les produits manquants » et cocher le modèle ;
 - produit **déjà en vente** : ajouter la variante dans Shopify en lui donnant **le même SKU**
   que dans l'outil (visible sur la page du modèle) ; l'outil la reconnaît et lui envoie son stock.
 

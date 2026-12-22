@@ -21,14 +21,35 @@
 </div>
 
 <div class="module" style="max-width: 900px; margin-top: 24px">
+  <h2>Contrôle des écarts avec le site</h2>
+  <div style="padding: 12px 16px">
+    {% if dernier_controle %}
+      <p>Dernier contrôle : <strong>{{ dernier_controle.date|date:"d/m/Y à H:i" }}</strong> —
+        <strong style="color: {% if dernier_controle.statut == 'erreur' %}#b71c1c{% else %}#2e7d32{% endif %}">
+          {% if dernier_controle.statut == 'erreur' %}des points sont à régler{% else %}rien à régler{% endif %}</strong></p>
+      <p style="white-space: pre-line; margin-top: 8px">{{ dernier_controle.message }}</p>
+    {% else %}
+      <p>Aucun contrôle pour le moment.</p>
+    {% endif %}
+    <p class="help" style="margin-top: 8px">
+      {% if controle_quotidien %}L'outil compare chaque jour, à la première page ouverte, le stock du site au sien : il remet
+      les bonnes quantités sur le site et signale ici (et par e-mail aux administrateurs) ce qu'il ne peut pas corriger seul.
+      {% else %}Contrôle quotidien désactivé (SHOPIFY_CONTROLE_QUOTIDIEN = 0).{% endif %}</p>
+    <form method="post" action="{% url 'shopify_action' 'controler' %}" style="margin-top: 8px">{% csrf_token %}
+      <input type="submit" value="Contrôler maintenant" {% if not actif %}disabled{% endif %}></form>
+  </div>
+</div>
+
+<div class="module" style="max-width: 900px; margin-top: 24px">
   <h2>Actions</h2>
   <div style="padding: 12px 16px">
     <form method="post" action="{% url 'shopify_action' 'tester' %}" style="margin-bottom: 12px">{% csrf_token %}
       <input type="submit" value="Tester la connexion" {% if not actif %}disabled{% endif %}>
       <span class="help">Vérifie la clé et affiche le nom de la boutique.</span></form>
-    <form method="post" action="{% url 'shopify_action' 'creer' %}" style="margin-bottom: 12px">{% csrf_token %}
-      <input type="submit" value="Créer les produits manquants" {% if not actif %}disabled{% endif %}>
-      <span class="help">Crée dans Shopify, <strong>en brouillon</strong>, chaque modèle en stock qui n'y est pas encore (tailles, couleurs, prix, SKU, quantités). Les photos et descriptions s'ajoutent ensuite dans Shopify.</span></form>
+    <p style="margin-bottom: 12px">
+      {% if actif %}<a class="button" href="{% url 'shopify_creer' %}">Créer les produits manquants…</a>{% else %}<input type="button" value="Créer les produits manquants…" disabled>{% endif %}
+      <span class="help">Affiche d'abord la liste des modèles en stock absents du site : rien n'est créé avant que vous cochiez ceux à créer.
+        Ils sont créés <strong>en brouillon</strong> (tailles, couleurs, prix, SKU, quantités) ; photos et descriptions s'ajoutent ensuite dans Shopify.</span></p>
     <form method="post" action="{% url 'shopify_action' 'resynchroniser' %}" style="margin-bottom: 12px">{% csrf_token %}
       <input type="submit" value="Tout renvoyer à Shopify" {% if not actif %}disabled{% endif %}>
       <span class="help">Renvoie le stock et le prix de toutes les variantes (l'outil fait foi) et archive les produits épuisés.</span></form>
@@ -46,7 +67,7 @@
     {% for e in evenements %}
       <tr><td style="white-space: nowrap">{{ e.date|date:"d/m/Y H:i" }}</td><td>{{ e.get_sens_display }}</td><td>{{ e.action }}</td>
         <td style="color: {% if e.statut == 'erreur' %}#b71c1c{% elif e.statut == 'ok' %}#2e7d32{% else %}#777{% endif %}">{{ e.get_statut_display }}</td>
-        <td>{{ e.message }}</td></tr>
+        <td style="white-space: pre-line">{{ e.message|truncatechars:600 }}</td></tr>
     {% empty %}
       <tr><td colspan="5">Aucun échange pour le moment.</td></tr>
     {% endfor %}

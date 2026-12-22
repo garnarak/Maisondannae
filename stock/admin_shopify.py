@@ -30,13 +30,16 @@ def accueil(request):
         "nb_a_synchroniser": variantes.filter(shopify_a_synchroniser=True).count(),
         "nb_commandes": CommandeShopify.objects.count(),
         "evenements": EvenementShopify.objects.all()[:50],
+        "dernier_controle": EvenementShopify.objects.filter(action=shopify.ACTION_CONTROLE)
+                                                .exclude(statut=EvenementShopify.Statut.IGNORE).first(),
+        "controle_quotidien": settings.SHOPIFY_CONTROLE_QUOTIDIEN,
     })
 
 
 ACTIONS = {
     "tester": "Tester la connexion",
     "resynchroniser": "Tout renvoyer à Shopify",
-    "creer": "Créer les produits manquants",
+    "controler": shopify.ACTION_CONTROLE,
     "abonner": "Recevoir les commandes",
 }
 
@@ -57,13 +60,11 @@ def action(request, nom):
                                           "pour suivre le détail dans le journal ci-dessous.")
             else:
                 messages.success(request, "Stock et prix renvoyés à Shopify. Le détail est dans le journal ci-dessous.")
-        elif nom == "creer":
-            n, incomplets = shopify.creer_produits_manquants()
-            messages.success(request, f"{n} produit(s) créé(s) dans Shopify, en brouillon : vérifiez-les puis publiez-les depuis Shopify."
-                             if n else "Aucun produit à créer : tous les modèles existent déjà dans Shopify.")
-            if incomplets:
-                messages.warning(request, f"{incomplets} produit(s) déjà dans Shopify n'ont pas toutes leurs tailles ou couleurs : "
-                                 "le détail est dans le journal ci-dessous.")
+        elif nom == "controler":
+            if shopify.lancer_en_arriere_plan(lambda: shopify.controler_ecarts(), shopify.ACTION_CONTROLE):
+                messages.success(request, "Contrôle en cours (une à deux minutes) : rechargez la page pour voir le résultat.")
+            else:
+                messages.success(request, "Contrôle terminé : le résultat est ci-dessous.")
         elif nom == "abonner":
             n = shopify.abonner_notifications(request.build_absolute_uri(reverse("shopify_notifications")))
             messages.success(request, f"Shopify préviendra désormais l'outil des commandes ({n} abonnement(s) ajouté(s)).")
@@ -73,6 +74,38 @@ def action(request, nom):
         shopify.journaliser(EvenementShopify.Sens.ENVOI, ACTIONS.get(nom, nom), EvenementShopify.Statut.ERREUR, str(e))
         messages.error(request, str(e))
     return redirect("shopify_accueil")
+
+
+@reserve_aux_administrateurs
+def creer(request):
+    """« Créer les produits manquants » en deux temps : un aperçu d'abord (rien n'est créé), où les
+    modèles qui ressemblent à un produit déjà sur le site sont décochés ; puis la création des
+    seuls modèles cochés."""
+    if not shopify.ClientShopify.actif():
+        messages.error(request, "Le couplage Shopify n'est pas configuré (voir les étapes ci-dessous).")
+        return redirect("shopify_accueil")
+    if request.method == "POST":
+        ids = [i for i in request.POST.getlist("modeles") if i.isdigit()]
+        if not ids:
+            messages.warning(request, "Aucun modèle coché : rien n'a été créé.")
+            return redirect("shopify_accueil")
+        try:
+            n, incomplets = shopify.creer_produits_manquants(modele_ids=ids)
+        except shopify.ErreurShopify as e:
+            shopify.journaliser(EvenementShopify.Sens.ENVOI, "Création de produit", EvenementShopify.Statut.ERREUR, str(e))
+            messages.error(request, str(e))
+            return redirect("shopify_accueil")
+        messages.success(request, f"{n} produit(s) créé(s) dans Shopify, en brouillon : ajoutez photos et description, "
+                                  "puis publiez-les depuis Shopify." if n else "Aucun produit créé.")
+        return redirect("shopify_accueil")
+    try:
+        apercu = shopify.preparer_creation()
+    except shopify.ErreurShopify as e:
+        messages.error(request, str(e))
+        return redirect("shopify_accueil")
+    return render(request, "admin/shopify/creer.html", {
+        **admin.site.each_context(request), "title": "Créer les produits manquants", **apercu,
+    })
 
 
 @csrf_exempt

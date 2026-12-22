@@ -7,6 +7,23 @@ Les numéros suivent le principe `MAJEUR.MINEUR.CORRECTIF` :
 
 Le suffixe `-beta` indique une version de test.
 
+## 2.5.0 — 22/12/2026
+
+- Contrôle quotidien des écarts avec Shopify : chaque jour, à la première page ouverte, l'outil
+  compare tout le site à son stock. Les quantités différentes sont remises comme dans l'outil
+  (après une seconde lecture, pour ne jamais prendre une commande en cours pour un écart) ; le
+  reste est signalé : variante en ligne sans SKU ou avec un SKU inconnu (une commande y serait
+  refusée), SKU en double, stock non suivi, article en stock dans l'outil mais absent du site.
+  Résultat en haut d'Administration → Shopify, bouton « Contrôler maintenant », et e-mail aux
+  administrateurs quand il y a quelque chose
+- E-mail aux administrateurs quand une commande en ligne ne peut pas être enregistrée (article
+  à 0 dans l'outil, SKU inconnu…)
+- « Créer les produits manquants » montre d'abord la liste, sans rien créer : un modèle qui
+  ressemble à un produit déjà sur le site (« Pantalon Velour » / « Pantalon en velours »,
+  « Echarpe » / « Écharpe imprimée »…) est décoché, et les variantes du site non reliées sont
+  listées. Seuls les modèles cochés sont créés
+- Commande `python manage.py controler_shopify` pour une tâche planifiée, facultative
+
 ## 2.4.0 — 22/12/2026
 
 - Codes-barres : chaque variante peut porter le code du fournisseur (scanné une fois pour

@@ -8,7 +8,7 @@ import dj_database_url
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 # Version affichée dans l'application. À mettre à jour à chaque version publiée (voir CHANGELOG.md).
-APP_VERSION = "2.4.0"
+APP_VERSION = "2.5.0"
 
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-insecure-key" if DEBUG else None)
@@ -41,6 +41,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "stock.middleware.ControleShopifyQuotidien",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -155,3 +156,9 @@ SHOPIFY_WEBHOOK_SECRET = os.environ.get("SHOPIFY_WEBHOOK_SECRET", "") or SHOPIFY
 SHOPIFY_LOCATION_ID = os.environ.get("SHOPIFY_LOCATION_ID", "")
 # Envois vers Shopify en tâche de fond (les tests les font tout de suite).
 SHOPIFY_EN_ARRIERE_PLAN = True
+# Contrôle quotidien des écarts entre l'outil et Shopify, lancé à la première page vue de la
+# journée (« 0 » pour le désactiver, par exemple si une tâche planifiée Render s'en charge).
+SHOPIFY_CONTROLE_QUOTIDIEN = os.environ.get("SHOPIFY_CONTROLE_QUOTIDIEN", "1") == "1"
+# Avant de corriger une quantité, le contrôle attend puis relit Shopify : une commande en ligne
+# en cours de traitement n'est ainsi jamais prise pour un écart (secondes).
+SHOPIFY_DELAI_CONFIRMATION = 60
