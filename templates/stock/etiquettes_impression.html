@@ -31,7 +31,8 @@
   .etiquette { height: 30mm; padding: 1.5mm 2mm; } .nom { font-size: 8.5pt; } .detail { font-size: 9.5pt; } .chiffres { font-size: 7.5pt; margin-top: .6mm; }
   svg { width: 42.375mm; height: 13mm; margin-top: .8mm; } svg.m81 { width: 40.5mm; }
   {% endif %}
-  @media print { .barre { display: none; } body { background: none; } .page { margin: 0; } }
+  @media print { .barre { display: none; } body { background: none; } .page { margin: 0; }
+    {% if format == "a4" %}.page { height: 296mm; }{% endif %} }
 </style>
 </head>
 <body>
