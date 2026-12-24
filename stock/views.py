@@ -16,11 +16,13 @@ from django.views.decorators.http import require_POST
 
 from . import codes, panier, services
 from .forms import AjustementForm, ModeleForm, PaiementForm, RecuperationForm, VariantesForm, VenteForm
-from .models import FOND_DE_CAISSE, ORDRE_TAILLES, REMISES, SEUIL_STOCK_FAIBLE, Categorie, Modele, Taille, RecuperationEspeces, Reference, User, Vente, prix_remise
+from .models import CarteCadeau, FOND_DE_CAISSE, ORDRE_TAILLES, REMISES, SEUIL_STOCK_FAIBLE, Categorie, Modele, Taille, RecuperationEspeces, Reference, User, Vente, prix_remise
 
 MONEY = DecimalField(max_digits=14, decimal_places=2)
-CA = ExpressionWrapper(F("prix_unitaire") * F("quantite"), output_field=MONEY)
-REMISE = ExpressionWrapper((F("prix_catalogue") - F("prix_unitaire")) * F("quantite"), output_field=MONEY)
+# Chiffre d'affaires : ce qui est réglé par la cliente ; une carte cadeau offerte compte comme une remise.
+CA = ExpressionWrapper(F("prix_unitaire") * F("quantite") - F("montant_offert"), output_field=MONEY)
+REMISE = ExpressionWrapper((F("prix_catalogue") - F("prix_unitaire")) * F("quantite") + F("montant_offert"),
+                           output_field=MONEY)
 COUT = ExpressionWrapper(F("cout_unitaire") * F("quantite"), output_field=MONEY)
 
 
@@ -106,6 +108,50 @@ def vendre(request, pk):
     return redirect(request.POST.get("next") or "stock_list")
 
 
+def _decimal(texte):
+    texte = str(texte or "").strip().replace(",", ".")
+    return Decimal(texte) if texte else None
+
+
+def _contexte_carte(request, total, sans_carte):
+    """Carte cadeau proposée sur l'écran de paiement : (contexte, erreur). La carte n'est débitée
+    qu'à la validation du paiement."""
+    numero = request.POST.get("carte", "").strip() if request.method == "POST" else ""
+    contexte = {"carte": None, "montant_carte": Decimal(0), "reste": total, "sans_carte": sans_carte}
+    if not numero:
+        return contexte, None
+    try:
+        carte = services.trouver_carte(numero)
+    except services.CarteInvalide as e:
+        return contexte, str(e)
+    montant = min(carte.solde, total)
+    if request.POST.get("action") != "carte":  # montant affiché à la vendeuse, revérifié au débit
+        try:
+            montant = _decimal(request.POST.get("montant_carte")) or montant
+        except ArithmeticError:
+            pass
+    contexte.update(carte=carte, montant_carte=montant, reste=total - montant, solde_apres=carte.solde - montant)
+    return contexte, None
+
+
+def _libelle_paiement(paiement, carte, montant_carte):
+    if not (carte and montant_carte):
+        return Vente.Paiement(paiement).label
+    texte = f"carte cadeau {carte.numero} ({formats.number_format(montant_carte, 2, use_l10n=True)} €)"
+    if paiement != Vente.Paiement.CARTE:
+        texte += f" + {Vente.Paiement(paiement).label.lower()}"
+    return texte[0].upper() + texte[1:]
+
+
+def _message_solde(request, carte):
+    if carte:
+        carte.refresh_from_db()
+        solde = formats.number_format(carte.solde, 2, use_l10n=True)
+        messages.info(request, f"Il reste {solde} € sur la carte cadeau {carte.numero}, valable jusqu'au "
+                               f"{carte.valable_jusqu_au:%d/%m/%Y}." if carte.solde else
+                      f"La carte cadeau {carte.numero} est maintenant entièrement utilisée.")
+
+
 @login_required
 def paiement(request, pk):
     ref = get_object_or_404(Reference, pk=pk, active=True)
@@ -120,24 +166,29 @@ def paiement(request, pk):
     quantite = vente_form.cleaned_data["quantite"]
     remise_pct = vente_form.cleaned_data["remise_pct"]
     prix = prix_remise(ref.prix_vente, remise_pct)
-    erreur = None
-    if request.method == "POST":
+    champs = [("quantite", quantite), ("remise_pct", remise_pct), ("retour", retour)]
+    sans_carte = f"{reverse('paiement', args=[ref.pk])}?{urlencode(champs)}"
+    contexte_carte, erreur = _contexte_carte(request, prix * quantite, sans_carte)
+    if request.method == "POST" and request.POST.get("action") != "carte":
         if form.is_valid():
+            carte, montant_carte = contexte_carte["carte"], contexte_carte["montant_carte"]
             try:
+                if request.POST.get("carte") and not carte:
+                    raise services.CarteInvalide(erreur)
                 vente = services.enregistrer_vente(
                     ref.pk, quantite, request.user, remise_pct=remise_pct,
                     paiement=form.cleaned_data["paiement"],
                     montant_especes=form.cleaned_data["montant_especes"],
+                    carte=carte, montant_carte=montant_carte,
                 )
             except (services.StockInsuffisant, services.PaiementInvalide, ValueError) as e:
                 erreur = str(e)
             else:
                 prix_txt = formats.number_format(vente.prix_unitaire, 2, use_l10n=True)
                 solde = f" soldé −{vente.remise_pct} % à {prix_txt} € pièce" if vente.remise_pct else ""
-                messages.success(
-                    request,
-                    f"Vente en boutique enregistrée : {vente.quantite} × {ref}{solde} — {vente.get_paiement_display()}.",
-                )
+                mode = _libelle_paiement(vente.paiement, carte, montant_carte)
+                messages.success(request, f"Vente en boutique enregistrée : {vente.quantite} × {ref}{solde} — {mode}.")
+                _message_solde(request, carte)
                 return redirect(retour)
         else:
             erreur = "Choisissez le mode de paiement et, pour un paiement mixte, le montant en espèces."
@@ -146,7 +197,7 @@ def paiement(request, pk):
         "stock/paiement.html",
         {"ref": ref, "quantite": quantite, "remise_pct": remise_pct, "prix": prix,
          "total": prix * quantite, "erreur": erreur, "montant_especes": donnees.get("montant_especes", ""),
-         "retour": retour},
+         "retour": retour, "champs": champs, **contexte_carte},
     )
 
 
@@ -171,28 +222,43 @@ def caisse(request):
     mois = {}
     for ligne in (
         ventes_boutique.annotate(mois=TruncMonth("date", tzinfo=tz)).values("mois")
-        .annotate(especes=Sum("montant_especes"), ca=Sum(CA))
+        .annotate(especes=Sum("montant_especes"), ca=Sum(CA), carte=Sum("montant_carte"))
     ):
-        mois[ligne["mois"].date()] = {"especes": ligne["especes"] or Decimal(0), "ca": ligne["ca"] or Decimal(0)}
+        mois[ligne["mois"].date()] = {"especes": ligne["especes"] or Decimal(0), "ca": ligne["ca"] or Decimal(0),
+                                      "carte_utilisee": ligne["carte"] or Decimal(0)}
     for ligne in (
         ventes_boutique.filter(paiement__in=[Vente.Paiement.CB, Vente.Paiement.MIXTE])
         .annotate(mois=TruncMonth("date", tzinfo=tz)).values("mois")
-        .annotate(ca=Sum(CA), especes=Sum("montant_especes"))
+        .annotate(ca=Sum(CA), especes=Sum("montant_especes"), carte=Sum("montant_carte"))
     ):
-        mois[ligne["mois"].date()]["cb"] = (ligne["ca"] or Decimal(0)) - (ligne["especes"] or Decimal(0))
+        mois[ligne["mois"].date()]["cb"] = ((ligne["ca"] or Decimal(0)) - (ligne["especes"] or Decimal(0))
+                                            - (ligne["carte"] or Decimal(0)))
+    # Cartes cadeaux vendues : leur argent entre dans la caisse (espèces ou CB), sans être du chiffre d'affaires.
+    for ligne in (
+        CarteCadeau.objects.filter(annulee_le__isnull=True, offerte=False, date__gte=debut_historique)
+        .annotate(mois=TruncMonth("date", tzinfo=tz)).values("mois")
+        .annotate(montant=Sum("montant_initial"), especes=Sum("montant_especes"))
+    ):
+        m = mois.setdefault(ligne["mois"].date(), {"especes": Decimal(0), "ca": Decimal(0), "carte_utilisee": Decimal(0)})
+        m["especes"] += ligne["especes"] or Decimal(0)
+        m["cb"] = m.get("cb", Decimal(0)) + (ligne["montant"] or Decimal(0)) - (ligne["especes"] or Decimal(0))
+        m["cartes_vendues"] = ligne["montant"] or Decimal(0)
+        m["ca"] += ligne["montant"] or Decimal(0)
     for ligne in (
         RecuperationEspeces.objects.filter(date__gte=debut_historique)
         .annotate(mois=TruncMonth("date", tzinfo=tz)).values("mois").annotate(recupere=Sum("montant_recupere"))
     ):
-        mois.setdefault(ligne["mois"].date(), {"especes": Decimal(0), "ca": Decimal(0)})["recupere"] = ligne["recupere"]
+        mois.setdefault(ligne["mois"].date(), {"especes": Decimal(0), "ca": Decimal(0), "carte_utilisee": Decimal(0)}
+                        )["recupere"] = ligne["recupere"]
     suivi = [
         {"mois": m, "especes": v["especes"], "cb": v.get("cb", Decimal(0)),
          "recupere": v.get("recupere", Decimal(0)),
-         "non_renseigne": v["ca"] - v["especes"] - v.get("cb", Decimal(0))}
+         "cartes_vendues": v.get("cartes_vendues", Decimal(0)), "carte_utilisee": v["carte_utilisee"],
+         "non_renseigne": v["ca"] - v["especes"] - v.get("cb", Decimal(0)) - v["carte_utilisee"]}
         for m, v in sorted(mois.items(), reverse=True)
     ]
     # Mois sans aucun paiement renseigné (avant la gestion de la caisse) : rien à suivre.
-    suivi = [m for m in suivi if m["especes"] or m["cb"] or m["recupere"]]
+    suivi = [m for m in suivi if m["especes"] or m["cb"] or m["recupere"] or m["carte_utilisee"]]
     derniere = services.derniere_recuperation()
     en_caisse = services.especes_en_caisse()
     fond = form.data.get("fond_laisse") if form.is_bound else None
@@ -375,16 +441,22 @@ def panier_paiement(request):
     contenu = panier.contenu(request.session)
     if not contenu["lignes"] or contenu["manque"]:
         return redirect("panier")
-    jeton, erreur = panier.jeton(request.session), None
-    if request.method == "POST":
+    jeton = panier.jeton(request.session)
+    champs = [("jeton", jeton), ("total", str(contenu["total"]))]
+    contexte_carte, erreur = _contexte_carte(request, contenu["total"], reverse("panier_paiement"))
+    carte, montant_carte = contexte_carte["carte"], contexte_carte["montant_carte"]
+    if request.method == "POST" and request.POST.get("action") != "carte":
         try:
             montant, affiche = (Decimal(request.POST.get(c, "").strip().replace(",", ".") or "0")
                                 for c in ("montant_especes", "total"))
             if request.POST.get("jeton") != jeton:
                 raise services.PanierModifie("Le panier a changé. Vérifiez-le avant d'encaisser.")
+            if request.POST.get("carte") and not carte:
+                raise services.CarteInvalide(erreur)
             encaisse, total = services.encaisser_panier(
                 [(l["ref"].pk, l["quantite"], l["remise_pct"]) for l in contenu["lignes"]],
                 request.user, request.POST.get("paiement", ""), montant, affiche, jeton,
+                carte=carte, montant_carte=montant_carte,
             )
         except services.PanierDejaEnregistre as e:
             panier.vider(request.session)
@@ -399,12 +471,15 @@ def panier_paiement(request):
             erreur = "Montant en espèces invalide."
         else:
             panier.vider(request.session)
-            mode = Vente.Paiement(request.POST["paiement"]).label
+            mode = _libelle_paiement(Vente.Paiement.CARTE if montant_carte == total else request.POST["paiement"],
+                                     carte, montant_carte)
             messages.success(request, f"{encaisse} enregistré : {contenu['pieces']} article(s), "
                              f"{formats.number_format(total, 2, use_l10n=True)} € — {mode}.")
+            _message_solde(request, carte)
             return redirect("panier")
     return render(request, "stock/panier_paiement.html", {
-        **contenu, "jeton": jeton, "erreur": erreur, "montant_especes": request.POST.get("montant_especes", "")})
+        **contenu, "jeton": jeton, "erreur": erreur, "montant_especes": request.POST.get("montant_especes", ""),
+        "champs": champs, **contexte_carte})
 
 
 # Formats d'étiquettes, le premier étant proposé par défaut : imprimante à rouleau (50 × 30 mm
@@ -653,7 +728,7 @@ def _totaux(qs):
 def ventes(request, mes_ventes=False, vendeuse=None, en_ligne=False):
     today = timezone.localdate()
     debut_mois = today.replace(day=1)
-    qs = Vente.objects.select_related("reference__categorie", "vendeur")
+    qs = Vente.objects.select_related("reference__categorie", "vendeur", "carte_cadeau")
     if mes_ventes:
         qs = qs.filter(vendeur=request.user)
         titre = "Mes ventes"
@@ -744,8 +819,10 @@ def corriger_paiement(request, pk):
                 )
             return redirect(request.POST.get("next") or "ventes")
     ventes_payees = list(vente.panier.ventes.select_related("reference")) if vente.panier_id else [vente]
+    carte = sum(v.montant_carte for v in ventes_payees)
     return render(request, "stock/corriger_paiement.html", {
-        "ventes": ventes_payees, "total": sum(v.chiffre_affaires for v in ventes_payees),
+        "ventes": ventes_payees, "total": sum(v.chiffre_affaires for v in ventes_payees), "carte": carte,
+        "a_corriger": sum(v.chiffre_affaires for v in ventes_payees) - carte,
         "especes": sum(v.montant_especes for v in ventes_payees), "cb": sum(v.montant_cb for v in ventes_payees),
         "vente": vente, "erreur": erreur, "next": request.GET.get("next") or request.POST.get("next", ""),
     })
@@ -848,3 +925,83 @@ def marge(request):
             "suivant": fin.strftime("%Y-%m") if fin <= timezone.localdate() else None,
         },
     )
+
+
+@login_required
+def cartes_cadeaux(request):
+    """Vendre une carte cadeau, retrouver une carte par son numéro, voir les cartes en cours."""
+    q = request.GET.get("q", "").strip()
+    if q:
+        numero = services.normaliser_numero(q)
+        carte = CarteCadeau.objects.filter(numero=numero).first() if numero else None
+        if carte:
+            return redirect("carte_cadeau", pk=carte.pk)
+        messages.error(request, f"Aucune carte cadeau n° {numero or q}.")
+        return redirect("cartes_cadeaux")
+    erreur = None
+    if request.method == "POST":
+        try:
+            carte = services.vendre_carte(_decimal(request.POST.get("montant")), request.user,
+                                          request.POST.get("paiement", ""), _decimal(request.POST.get("montant_especes")))
+        except services.PaiementInvalide as e:
+            erreur = str(e)
+        except ArithmeticError:
+            erreur = "Montant invalide."
+        else:
+            montant = formats.number_format(carte.montant_initial, 2, use_l10n=True)
+            messages.success(request, format_html(
+                "Carte cadeau de {} € vendue. Écrivez sur la carte : <strong>{}</strong> — valable jusqu'au "
+                "<strong>{}</strong>.", montant, carte.numero, f"{carte.valable_jusqu_au:%d/%m/%Y}"))
+            return redirect("carte_cadeau", pk=carte.pk)
+    aujourd_hui = timezone.localdate()
+    valides = CarteCadeau.objects.filter(annulee_le__isnull=True, valable_jusqu_au__gte=aujourd_hui)
+    en_cours = valides.filter(solde__gt=0).select_related("vendeur").order_by("valable_jusqu_au", "numero")
+    expirees = (CarteCadeau.objects.filter(annulee_le__isnull=True, valable_jusqu_au__lt=aujourd_hui, solde__gt=0)
+                .order_by("-valable_jusqu_au")[:50])
+    return render(request, "stock/cartes_cadeaux.html", {
+        "en_cours": en_cours, "total_en_cours": en_cours.aggregate(t=Sum("solde"))["t"] or Decimal(0),
+        "expirees": expirees, "erreur": erreur, "donnees": request.POST,
+        "dernieres": CarteCadeau.objects.select_related("vendeur")[:20],
+    })
+
+
+@admin_required
+@require_POST
+def offrir_carte(request):
+    try:
+        carte = services.offrir_carte(_decimal(request.POST.get("montant")), request.user, request.POST.get("motif"))
+    except services.PaiementInvalide as e:
+        messages.error(request, str(e))
+        return redirect("cartes_cadeaux")
+    except ArithmeticError:
+        messages.error(request, "Montant invalide.")
+        return redirect("cartes_cadeaux")
+    montant = formats.number_format(carte.montant_initial, 2, use_l10n=True)
+    messages.success(request, format_html(
+        "Carte cadeau de {} € offerte. Écrivez sur la carte : <strong>{}</strong> — valable jusqu'au "
+        "<strong>{}</strong>.", montant, carte.numero, f"{carte.valable_jusqu_au:%d/%m/%Y}"))
+    return redirect("carte_cadeau", pk=carte.pk)
+
+
+@login_required
+def carte_cadeau(request, pk):
+    carte = get_object_or_404(CarteCadeau.objects.select_related("vendeur", "annulee_par"), pk=pk)
+    return render(request, "stock/carte_cadeau.html", {
+        "carte": carte, "mouvements": carte.mouvements.select_related("utilisateur"),
+        "annulable": not carte.annulee_le and not carte.mouvements.exists(),
+    })
+
+
+@admin_required
+@require_POST
+def annuler_carte(request, pk):
+    try:
+        carte, caisse_deja_videe = services.annuler_carte(pk, request.user)
+    except services.CarteInvalide as e:
+        messages.error(request, str(e))
+    else:
+        messages.success(request, f"Carte cadeau {carte} annulée : son montant ne compte plus dans la caisse.")
+        if caisse_deja_videe:
+            messages.warning(request, "Des espèces ont été récupérées depuis la vente de cette carte : "
+                                      "le montant théorique en caisse a changé. Vérifiez la caisse.")
+    return redirect("carte_cadeau", pk=pk)

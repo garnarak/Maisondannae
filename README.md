@@ -60,6 +60,19 @@ Tests : `.venv/bin/python manage.py test`
 - **Lecteur** : tout lecteur USB ou Bluetooth en mode « clavier » (HID), lisant l'EAN-8 et l'EAN-13, réglé pour envoyer
   **Entrée** après chaque code. Le SKU reste le lien avec Shopify ; les codes-barres n'y sont pas envoyés.
 
+## Cartes cadeaux
+
+Vendues et utilisées en boutique uniquement (pas de lien avec Shopify). Montant libre, valables 1 an,
+utilisables en plusieurs fois. L'outil numérote les cartes (CC-0001…), la vendeuse écrit le numéro et la
+date de fin sur la carte. À la caisse, « Carte cadeau » sur l'écran de paiement : le solde est déduit, le
+reste se paie en espèces et/ou par CB.
+
+L'argent d'une carte vendue entre dans la caisse sans être du chiffre d'affaires : celui-ci est compté
+quand la carte sert à acheter des articles (règle à faire confirmer par l'expert-comptable).
+
+Un administrateur peut aussi **offrir** une carte (motif obligatoire) : rien n'entre dans la caisse et ce
+qu'elle règle est compté comme une remise.
+
 ## Import / export Excel
 
 Dans **Administration → Import / export Excel** (administrateurs uniquement) :

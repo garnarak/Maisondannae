@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
 from django.db.models import Q
 
-from .models import Ajustement, Categorie, CommandeShopify, CorrectionPaiement, Couleur, Modele, RecuperationEspeces, Reference, User, Vente
+from .models import Ajustement, CarteCadeau, Categorie, MouvementCarte, CommandeShopify, CorrectionPaiement, Couleur, Modele, RecuperationEspeces, Reference, User, Vente
 
 
 @admin.register(User)
@@ -185,6 +185,30 @@ class CommandeShopifyAdmin(admin.ModelAdmin):
 
     def has_change_permission(self, request, obj=None):
         return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+class MouvementCarteInline(admin.TabularInline):
+    model = MouvementCarte
+    extra = 0
+    can_delete = False
+    readonly_fields = ["date", "montant", "solde_apres", "libelle", "utilisateur", "panier"]
+
+
+@admin.register(CarteCadeau)
+class CarteCadeauAdmin(admin.ModelAdmin):
+    list_display = ["numero", "date", "montant_initial", "solde", "valable_jusqu_au", "vendeur", "paiement", "offerte",
+                    "annulee_le"]
+    list_filter = ["offerte"]
+    search_fields = ["numero"]
+    readonly_fields = ["numero", "date", "montant_initial", "solde", "vendeur", "paiement", "montant_especes",
+                       "offerte", "motif", "annulee_le", "annulee_par"]
+    inlines = [MouvementCarteInline]
+
+    def has_add_permission(self, request):
+        return False  # une carte se vend depuis l'écran « Cartes cadeaux »
 
     def has_delete_permission(self, request, obj=None):
         return False

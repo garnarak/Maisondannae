@@ -8,8 +8,10 @@
     {{ v.prix_unitaire|floatformat:"2g" }} €
   </td>
   <td class="num" data-label="Total">{{ v.chiffre_affaires|floatformat:"2g" }} €
-    {% if v.paiement == "mixte" %}<small class="muted paiement-detail">{{ v.montant_especes|floatformat:"2g" }} € esp. + {{ v.montant_cb|floatformat:"2g" }} € CB</small>
-    {% elif v.paiement %}<small class="muted paiement-detail">{{ v.get_paiement_display }}</small>{% endif %}
+    {% if v.montant_offert %}<small class="muted paiement-detail">{{ v.montant_offert|floatformat:"2g" }} € carte offerte {{ v.carte_cadeau.numero }} (remise){% if v.montant_especes %} + {{ v.montant_especes|floatformat:"2g" }} € esp.{% endif %}{% if v.montant_cb %} + {{ v.montant_cb|floatformat:"2g" }} € CB{% endif %}</small>
+    {% elif v.montant_carte and v.paiement != "carte" %}<small class="muted paiement-detail">{{ v.montant_carte|floatformat:"2g" }} € carte cadeau {{ v.carte_cadeau.numero }}{% if v.montant_especes %} + {{ v.montant_especes|floatformat:"2g" }} € esp.{% endif %}{% if v.montant_cb %} + {{ v.montant_cb|floatformat:"2g" }} € CB{% endif %}</small>
+    {% elif v.paiement == "mixte" %}<small class="muted paiement-detail">{{ v.montant_especes|floatformat:"2g" }} € esp. + {{ v.montant_cb|floatformat:"2g" }} € CB</small>
+    {% elif v.paiement %}<small class="muted paiement-detail">{{ v.get_paiement_display }}{% if v.carte_cadeau %} {{ v.carte_cadeau.numero }}{% endif %}</small>{% endif %}
   </td>
   {% if user.is_admin %}<td class="num" data-label="Marge">{{ v.marge|floatformat:"2g" }} €</td>{% endif %}
   <td data-label="Vendeur">{% if v.vendeur %}{{ v.vendeur.get_short_name|default:v.vendeur.username }}{% else %}<span class="muted">—</span>{% endif %}</td>

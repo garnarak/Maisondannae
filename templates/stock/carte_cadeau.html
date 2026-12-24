@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Carte cadeau {{ carte.numero }}{% endblock %}
+{% block content %}
+<p><a href="{% url 'cartes_cadeaux' %}">← Toutes les cartes cadeaux</a></p>
+<div class="card narrow paiement">
+  <h1>Carte cadeau {{ carte.numero }}</h1>
+  <p class="total">Solde : <strong>{{ carte.solde|floatformat:"2g" }} €</strong> <span class="badge">{{ carte.etat }}</span></p>
+  <dl class="recap-vente">
+    <dt>Montant</dt><dd>{{ carte.montant_initial|floatformat:"2g" }} €</dd>
+    <dt>{% if carte.offerte %}Offerte le{% else %}Vendue le{% endif %}</dt><dd>{{ carte.date|date:"d/m/Y à H:i" }}</dd>
+    <dt>Par</dt><dd>{{ carte.vendeur.get_short_name|default:carte.vendeur.username|default:"—" }}</dd>
+    {% if carte.offerte %}<dt>Offerte</dt><dd>{{ carte.motif }}</dd>{% else %}
+    <dt>Payée</dt><dd>{% if carte.paiement == "mixte" %}{{ carte.montant_especes|floatformat:"2g" }} € esp. + {{ carte.montant_cb|floatformat:"2g" }} € CB{% else %}{{ carte.get_paiement_display }}{% endif %}</dd>{% endif %}
+    <dt>Valable jusqu'au</dt><dd><strong>{{ carte.valable_jusqu_au|date:"d/m/Y" }}</strong></dd>
+    {% if carte.annulee_le %}<dt>Annulée le</dt><dd>{{ carte.annulee_le|date:"d/m/Y à H:i" }} par {{ carte.annulee_par.get_short_name|default:carte.annulee_par.username }}</dd>{% endif %}
+  </dl>
+
+  {% if user.is_admin and annulable %}
+  <form method="post" action="{% url 'annuler_carte' carte.pk %}" onsubmit="return confirm('Annuler la carte {{ carte.numero }} ? Son montant ne comptera plus dans la caisse. À faire seulement si la carte a été vendue par erreur et que la cliente a été remboursée.')">{% csrf_token %}
+    <button class="danger">Annuler cette carte (vendue par erreur)</button>
+  </form>
+  {% endif %}
+</div>
+
+<h2>Utilisations</h2>
+{% if mouvements %}
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Date</th><th>Détail</th><th class="num">Montant</th><th class="num">Solde après</th></tr></thead>
+  <tbody>
+  {% for m in mouvements %}
+    <tr>
+      <td data-label="Date">{{ m.date|date:"d/m/Y H:i" }}</td>
+      <td data-label="Détail">{{ m.libelle }}{% if m.utilisateur %} <span class="muted">· {{ m.utilisateur.get_short_name|default:m.utilisateur.username }}</span>{% endif %}</td>
+      <td class="num" data-label="Montant">{% if m.montant < 0 %}+{{ m.montant|floatformat:"2g"|cut:"-" }}{% else %}−{{ m.montant|floatformat:"2g" }}{% endif %} €</td>
+      <td class="num" data-label="Solde après">{{ m.solde_apres|floatformat:"2g" }} €</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="muted">La carte n'a pas encore servi.</p>
+{% endif %}
+
+{% endblock %}

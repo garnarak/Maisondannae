@@ -33,4 +33,8 @@ urlpatterns = [
     path("ventes/<int:pk>/annuler/", views.annuler_vente, name="annuler_vente"),
     path("ventes/<int:pk>/paiement/", views.corriger_paiement, name="corriger_paiement"),
     path("marge/", views.marge, name="marge"),
+    path("cartes-cadeaux/", views.cartes_cadeaux, name="cartes_cadeaux"),
+    path("cartes-cadeaux/offrir/", views.offrir_carte, name="offrir_carte"),
+    path("cartes-cadeaux/<int:pk>/", views.carte_cadeau, name="carte_cadeau"),
+    path("cartes-cadeaux/<int:pk>/annuler/", views.annuler_carte, name="annuler_carte"),
 ]
