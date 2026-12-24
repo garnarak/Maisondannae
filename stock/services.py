@@ -65,12 +65,16 @@ def enregistrer_vente(
         raise StockInsuffisant(f"Stock insuffisant : {ref.quantite} en stock.")
     prix = prix_remise(ref.prix_vente, remise_pct)
     montant_carte = Decimal(montant_carte or 0)
+    if not montant_carte:
+        carte = None
     if canal == Vente.Canal.MAGASIN:
         if carte and montant_carte and debiter_carte:
             carte = utiliser_carte(carte, montant_carte, prix * quantite, vendeur, f"{quantite} × {ref}")
         especes = _montant_especes(prix * quantite - montant_carte, paiement, montant_especes)
         if montant_carte and prix * quantite == montant_carte:
             paiement = Vente.Paiement.CARTE
+        if not isinstance(carte, CarteCadeau) and carte and montant_carte:
+            carte = CarteCadeau.objects.get(numero=normaliser_numero(carte))
     else:
         # Vente en ligne : payée en ligne, rien n'entre dans la caisse.
         paiement, especes, carte, montant_carte = "", Decimal(0), None, Decimal(0)
@@ -88,7 +92,9 @@ def enregistrer_vente(
         canal=canal,
         panier=panier,
         carte_cadeau=carte if montant_carte else None,
-        montant_carte=montant_carte,
+        # Carte offerte : ce qu'elle règle est une remise, pas un paiement.
+        montant_carte=Decimal(0) if carte and carte.offerte else montant_carte,
+        montant_offert=montant_carte if carte and carte.offerte else Decimal(0),
         # Les ventes en ligne ne sont attribuées à aucun vendeur.
         vendeur=None if canal == Vente.Canal.EN_LIGNE else vendeur,
         saisie_par=vendeur,
@@ -159,8 +165,9 @@ def annuler_vente(vente_id):
     Reference.objects.filter(pk=vente.reference_id).update(quantite=F("quantite") + vente.quantite)
     shopify.signaler_stock(vente.reference_id)
     _reafficher_si_restock(vente.reference_id)
-    if vente.montant_carte:
-        _recrediter_carte(vente.carte_cadeau_id, vente.montant_carte, f"Vente annulée : {vente.quantite} × {vente.reference}")
+    if vente.montant_carte or vente.montant_offert:
+        _recrediter_carte(vente.carte_cadeau_id, vente.montant_carte + vente.montant_offert,
+                          f"Vente annulée : {vente.quantite} × {vente.reference}")
     vente.delete()
 
 
@@ -199,12 +206,17 @@ def retour_partiel(vente_id, quantite):
     _reafficher_si_restock(vente.reference_id)
     vente.quantite -= quantite
     # Le remboursement revient d'abord sur la carte cadeau qui a servi, puis comme avant.
-    carte = min(vente.montant_carte, vente.chiffre_affaires)
-    if carte < vente.montant_carte:
-        _recrediter_carte(vente.carte_cadeau_id, vente.montant_carte - carte, f"Article rendu : {quantite} × {vente.reference}")
-    vente.montant_carte = carte
-    vente.montant_especes = min(vente.montant_especes, vente.chiffre_affaires - carte)
-    vente.save(update_fields=["quantite", "montant_especes", "montant_carte"])
+    brut = vente.prix_unitaire * vente.quantite
+    avant = vente.montant_carte + vente.montant_offert
+    carte = min(avant, brut)
+    if carte < avant:
+        _recrediter_carte(vente.carte_cadeau_id, avant - carte, f"Article rendu : {quantite} × {vente.reference}")
+    if vente.montant_offert:
+        vente.montant_offert = carte
+    else:
+        vente.montant_carte = carte
+    vente.montant_especes = min(vente.montant_especes, brut - carte)
+    vente.save(update_fields=["quantite", "montant_especes", "montant_carte", "montant_offert"])
 
 
 @transaction.atomic
@@ -378,6 +390,17 @@ def normaliser_numero(texte):
     return f"CC-{int(chiffres):04d}" if chiffres else ""
 
 
+def _creer_carte(montant, vendeur, **champs):
+    # Verrou : deux cartes créées en même temps ne doivent pas recevoir le même numéro.
+    list(CarteCadeau.objects.select_for_update().order_by("pk")[:1])
+    maintenant = timezone.now()
+    return CarteCadeau.objects.create(
+        numero=_numero_suivant(), date=maintenant, montant_initial=montant, solde=montant,
+        valable_jusqu_au=_ajouter_mois(timezone.localdate(maintenant), DUREE_CARTE_CADEAU_MOIS),
+        vendeur=vendeur, **champs,
+    )
+
+
 @transaction.atomic
 def vendre_carte(montant, vendeur, paiement, montant_especes=None):
     """Vend une carte cadeau à montant libre : son numéro (CC-0001…) est à écrire sur la carte."""
@@ -386,14 +409,21 @@ def vendre_carte(montant, vendeur, paiement, montant_especes=None):
     if paiement == Vente.Paiement.CARTE:
         raise PaiementInvalide("Une carte cadeau se paie en espèces, par carte bancaire ou les deux.")
     especes = _montant_especes(montant, paiement, montant_especes)
-    # Verrou : deux ventes simultanées ne doivent pas recevoir le même numéro.
-    list(CarteCadeau.objects.select_for_update().order_by("pk")[:1])
-    maintenant = timezone.now()
-    return CarteCadeau.objects.create(
-        numero=_numero_suivant(), date=maintenant, montant_initial=montant, solde=montant,
-        valable_jusqu_au=_ajouter_mois(timezone.localdate(maintenant), DUREE_CARTE_CADEAU_MOIS),
-        vendeur=vendeur, paiement=paiement, montant_especes=especes,
-    )
+    return _creer_carte(montant, vendeur, paiement=paiement, montant_especes=especes)
+
+
+@transaction.atomic
+def offrir_carte(montant, administrateur, motif):
+    """Carte cadeau offerte (concours, geste commercial…) : réservée aux administrateurs, rien n'entre
+    dans la caisse, et ce qu'elle règle est compté comme une remise."""
+    if not getattr(administrateur, "is_admin", False):
+        raise PermissionError("Seul un administrateur peut offrir une carte cadeau.")
+    if montant is None or montant <= 0:
+        raise PaiementInvalide("Indiquez le montant de la carte cadeau.")
+    motif = (motif or "").strip()
+    if not motif:
+        raise PaiementInvalide("Indiquez pourquoi la carte est offerte (ex. : concours Instagram, geste commercial).")
+    return _creer_carte(montant, administrateur, offerte=True, motif=motif[:200])
 
 
 def trouver_carte(numero):

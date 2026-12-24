@@ -229,3 +229,69 @@ class CartesCadeauxTests(TestCase):
         # CB : 60 € de carte vendue + 20 € de complément ; 60 € d'achats payés avec la carte.
         self.assertEqual((mois["cb"], mois["cartes_vendues"], mois["carte_utilisee"], mois["non_renseigne"]),
                          (80, 60, 60, 0))
+
+
+class CartesOffertesTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin = User.objects.create_user("garnik", password="x", role=User.Role.ADMIN)
+        cls.lea = User.objects.create_user("lea", password="x")
+        cls.robe = Reference.objects.create(designation="Robe lin", cout_achat=Decimal("20.00"),
+                                            prix_vente=Decimal("50.00"), quantite=3)
+
+    def offrir(self, montant="20", motif="Concours Instagram"):
+        return self.client.post(reverse("offrir_carte"), {"montant": montant, "motif": motif}, follow=True)
+
+    def test_reserve_aux_administrateurs(self):
+        self.client.force_login(self.lea)
+        self.assertEqual(self.client.post(reverse("offrir_carte"), {"montant": "20", "motif": "x"}).status_code, 403)
+        self.assertNotContains(self.client.get(reverse("cartes_cadeaux")), "Offrir une carte cadeau")
+        with self.assertRaises(PermissionError):
+            services.offrir_carte(Decimal("20"), self.lea, "x")
+        self.assertFalse(CarteCadeau.objects.exists())
+
+    def test_offrir_motif_obligatoire_et_rien_dans_la_caisse(self):
+        self.client.force_login(self.admin)
+        self.assertContains(self.offrir(motif="  "), "Indiquez pourquoi")
+        avant = services.especes_en_caisse()
+        r = self.offrir()
+        carte = CarteCadeau.objects.get()
+        self.assertTrue(carte.offerte)
+        self.assertEqual((carte.numero, carte.motif, carte.solde), ("CC-0001", "Concours Instagram", 20))
+        self.assertContains(r, "offerte")
+        self.assertEqual(services.especes_en_caisse(), avant)
+        # Les cartes vendues et offertes partagent la même numérotation.
+        self.assertEqual(services.vendre_carte(Decimal("30"), self.lea, "cb").numero, "CC-0002")
+        mois = self.client.get(reverse("caisse")).context["suivi"][0]
+        self.assertEqual((mois["cb"], mois["cartes_vendues"]), (30, 30))
+
+    def test_achat_avec_une_carte_offerte_compte_comme_une_remise(self):
+        carte = services.offrir_carte(Decimal("20"), self.admin, "Geste commercial")
+        vente = services.enregistrer_vente(self.robe.pk, 1, self.lea, paiement="cb", carte=carte.numero,
+                                           montant_carte=Decimal("20"))
+        self.assertEqual((vente.montant_offert, vente.montant_carte, vente.montant_cb), (20, 0, 30))
+        self.assertEqual((vente.chiffre_affaires, vente.marge, vente.montant_remise), (30, 10, 20))
+        self.assertEqual(vente.libelle_paiement, "Carte offerte + CB")
+        self.client.force_login(self.admin)
+        mois = self.client.get(reverse("caisse")).context["suivi"][0]
+        self.assertEqual((mois["cb"], mois["carte_utilisee"], mois["non_renseigne"]), (30, 0, 0))
+        totaux = self.client.get(reverse("ventes")).context["jour"]
+        self.assertEqual(totaux["ca"], 30)
+        self.assertContains(self.client.get(reverse("ventes")), "20,00 € carte offerte CC-0001 (remise)")
+        # Article rendu : la remise revient sur la carte.
+        services.annuler_vente(vente.pk)
+        self.assertEqual(CarteCadeau.objects.get(pk=carte.pk).solde, 20)
+
+    def test_carte_offerte_dans_un_panier(self):
+        services.offrir_carte(Decimal("60"), self.admin, "Concours")
+        self.client.force_login(self.lea)
+        self.client.post(reverse("panier_ajouter", args=[self.robe.pk]), {"quantite": 1, "remise_pct": 0})
+        url = reverse("panier_paiement")
+        c = self.client.get(url).context
+        base = {"jeton": c["jeton"], "total": str(c["total"])}
+        r = self.client.post(url, {**base, "carte": "1", "action": "carte"})
+        self.assertEqual(r.context["reste"], 0)
+        self.client.post(url, {**base, "carte": "CC-0001", "montant_carte": "50", "paiement": "carte"})
+        vente = Vente.objects.get()
+        self.assertEqual((vente.paiement, vente.montant_offert, vente.chiffre_affaires, vente.marge), ("carte", 50, 0, -20))
+        self.assertEqual(CarteCadeau.objects.get().solde, 10)

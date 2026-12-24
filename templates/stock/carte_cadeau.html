@@ -7,9 +7,10 @@
   <p class="total">Solde : <strong>{{ carte.solde|floatformat:"2g" }} €</strong> <span class="badge">{{ carte.etat }}</span></p>
   <dl class="recap-vente">
     <dt>Montant</dt><dd>{{ carte.montant_initial|floatformat:"2g" }} €</dd>
-    <dt>Vendue le</dt><dd>{{ carte.date|date:"d/m/Y à H:i" }}</dd>
+    <dt>{% if carte.offerte %}Offerte le{% else %}Vendue le{% endif %}</dt><dd>{{ carte.date|date:"d/m/Y à H:i" }}</dd>
     <dt>Par</dt><dd>{{ carte.vendeur.get_short_name|default:carte.vendeur.username|default:"—" }}</dd>
-    <dt>Payée</dt><dd>{% if carte.paiement == "mixte" %}{{ carte.montant_especes|floatformat:"2g" }} € esp. + {{ carte.montant_cb|floatformat:"2g" }} € CB{% else %}{{ carte.get_paiement_display }}{% endif %}</dd>
+    {% if carte.offerte %}<dt>Offerte</dt><dd>{{ carte.motif }}</dd>{% else %}
+    <dt>Payée</dt><dd>{% if carte.paiement == "mixte" %}{{ carte.montant_especes|floatformat:"2g" }} € esp. + {{ carte.montant_cb|floatformat:"2g" }} € CB{% else %}{{ carte.get_paiement_display }}{% endif %}</dd>{% endif %}
     <dt>Valable jusqu'au</dt><dd><strong>{{ carte.valable_jusqu_au|date:"d/m/Y" }}</strong></dd>
     {% if carte.annulee_le %}<dt>Annulée le</dt><dd>{{ carte.annulee_le|date:"d/m/Y à H:i" }} par {{ carte.annulee_par.get_short_name|default:carte.annulee_par.username }}</dd>{% endif %}
   </dl>

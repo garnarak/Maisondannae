@@ -18,10 +18,12 @@ Le suffixe `-beta` indique une version de test.
   - Vente annulée ou article rendu : le montant revient sur la carte
   - Fiche de chaque carte (solde, utilisations), liste des cartes en cours et total restant à utiliser
   - Un administrateur peut annuler une carte vendue par erreur, tant qu'elle n'a pas servi
+  - **Carte offerte** (administrateurs seulement, motif obligatoire, 1 an) : rien n'entre dans la
+    caisse, et ce qu'elle règle est compté comme une **remise** (ni chiffre d'affaires, ni marge)
 - Chiffres : l'argent d'une carte vendue compte dans la caisse, pas dans le chiffre d'affaires ni
   la marge. Le chiffre d'affaires est compté quand la cliente achète des articles avec la carte.
   Page Caisse : colonnes « Cartes cadeaux vendues » et « Payé en cartes cadeaux »
-- Export Excel des ventes : colonne « CARTE CADEAU »
+- Export Excel des ventes : colonnes « CARTE CADEAU » et « CARTE OFFERTE »
 
 ## 2.7.0 — 24/12/2026
 

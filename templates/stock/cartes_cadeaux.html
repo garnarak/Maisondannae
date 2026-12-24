@@ -37,14 +37,30 @@
   <p class="muted">L'outil donne le numéro de la carte et sa date de fin (1 an) : écrivez-les sur la carte avant de la remettre à la cliente.</p>
 </section>
 
+{% if user.is_admin %}
+<section class="card narrow paiement">
+  <h2>Offrir une carte cadeau</h2>
+  <form method="post" action="{% url 'offrir_carte' %}">{% csrf_token %}
+    <label>Montant de la carte (€)
+      <input type="number" name="montant" step="0.01" min="1" inputmode="decimal" required>
+    </label>
+    <label>Motif
+      <input type="text" name="motif" maxlength="200" placeholder="Ex. : concours Instagram, geste commercial" required>
+    </label>
+    <button class="block" onclick="return confirm('Offrir cette carte cadeau ?')">Offrir la carte</button>
+  </form>
+  <p class="muted">Réservé aux administrateurs. Rien n'entre dans la caisse. Quand la carte sert, son montant est compté comme une remise : il ne compte ni dans le chiffre d'affaires ni dans la marge.</p>
+</section>
+{% endif %}
+
 <h2>Cartes en cours</h2>
 <div class="table-wrap">
 <table>
-  <thead><tr><th>Numéro</th><th>Vendue le</th><th class="num">Montant</th><th class="num">Solde</th><th>Valable jusqu'au</th></tr></thead>
+  <thead><tr><th>Numéro</th><th>Le</th><th class="num">Montant</th><th class="num">Solde</th><th>Valable jusqu'au</th></tr></thead>
   <tbody>
   {% for c in en_cours %}
     <tr>
-      <td data-label="Numéro"><a href="{% url 'carte_cadeau' c.pk %}"><strong>{{ c.numero }}</strong></a></td>
+      <td data-label="Numéro"><a href="{% url 'carte_cadeau' c.pk %}"><strong>{{ c.numero }}</strong></a>{% if c.offerte %} <span class="badge">Offerte</span>{% endif %}</td>
       <td data-label="Vendue le">{{ c.date|date:"d/m/Y" }}</td>
       <td class="num" data-label="Montant">{{ c.montant_initial|floatformat:"2g" }} €</td>
       <td class="num" data-label="Solde"><strong>{{ c.solde|floatformat:"2g" }} €</strong></td>
@@ -78,10 +94,10 @@
 </div>
 {% endif %}
 
-<h2>Dernières cartes vendues</h2>
+<h2>Dernières cartes vendues ou offertes</h2>
 <div class="table-wrap">
 <table>
-  <thead><tr><th>Numéro</th><th>Vendue le</th><th>Par</th><th class="num">Montant</th><th>Paiement</th><th>État</th></tr></thead>
+  <thead><tr><th>Numéro</th><th>Le</th><th>Par</th><th class="num">Montant</th><th>Paiement</th><th>État</th></tr></thead>
   <tbody>
   {% for c in dernieres %}
     <tr>
@@ -89,7 +105,7 @@
       <td data-label="Vendue le">{{ c.date|date:"d/m/Y H:i" }}</td>
       <td data-label="Par">{{ c.vendeur.get_short_name|default:c.vendeur.username|default:"—" }}</td>
       <td class="num" data-label="Montant">{{ c.montant_initial|floatformat:"2g" }} €</td>
-      <td data-label="Paiement">{{ c.get_paiement_display }}</td>
+      <td data-label="Paiement">{% if c.offerte %}Offerte{% if user.is_admin %} <span class="muted">· {{ c.motif }}</span>{% endif %}{% else %}{{ c.get_paiement_display }}{% endif %}</td>
       <td data-label="État">{{ c.etat }}</td>
     </tr>
   {% empty %}

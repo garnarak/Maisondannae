@@ -19,8 +19,10 @@ from .forms import AjustementForm, ModeleForm, PaiementForm, RecuperationForm, V
 from .models import CarteCadeau, FOND_DE_CAISSE, ORDRE_TAILLES, REMISES, SEUIL_STOCK_FAIBLE, Categorie, Modele, Taille, RecuperationEspeces, Reference, User, Vente, prix_remise
 
 MONEY = DecimalField(max_digits=14, decimal_places=2)
-CA = ExpressionWrapper(F("prix_unitaire") * F("quantite"), output_field=MONEY)
-REMISE = ExpressionWrapper((F("prix_catalogue") - F("prix_unitaire")) * F("quantite"), output_field=MONEY)
+# Chiffre d'affaires : ce qui est réglé par la cliente ; une carte cadeau offerte compte comme une remise.
+CA = ExpressionWrapper(F("prix_unitaire") * F("quantite") - F("montant_offert"), output_field=MONEY)
+REMISE = ExpressionWrapper((F("prix_catalogue") - F("prix_unitaire")) * F("quantite") + F("montant_offert"),
+                           output_field=MONEY)
 COUT = ExpressionWrapper(F("cout_unitaire") * F("quantite"), output_field=MONEY)
 
 
@@ -233,7 +235,7 @@ def caisse(request):
                                             - (ligne["carte"] or Decimal(0)))
     # Cartes cadeaux vendues : leur argent entre dans la caisse (espèces ou CB), sans être du chiffre d'affaires.
     for ligne in (
-        CarteCadeau.objects.filter(annulee_le__isnull=True, date__gte=debut_historique)
+        CarteCadeau.objects.filter(annulee_le__isnull=True, offerte=False, date__gte=debut_historique)
         .annotate(mois=TruncMonth("date", tzinfo=tz)).values("mois")
         .annotate(montant=Sum("montant_initial"), especes=Sum("montant_especes"))
     ):
@@ -961,6 +963,24 @@ def cartes_cadeaux(request):
         "expirees": expirees, "erreur": erreur, "donnees": request.POST,
         "dernieres": CarteCadeau.objects.select_related("vendeur")[:20],
     })
+
+
+@admin_required
+@require_POST
+def offrir_carte(request):
+    try:
+        carte = services.offrir_carte(_decimal(request.POST.get("montant")), request.user, request.POST.get("motif"))
+    except services.PaiementInvalide as e:
+        messages.error(request, str(e))
+        return redirect("cartes_cadeaux")
+    except ArithmeticError:
+        messages.error(request, "Montant invalide.")
+        return redirect("cartes_cadeaux")
+    montant = formats.number_format(carte.montant_initial, 2, use_l10n=True)
+    messages.success(request, format_html(
+        "Carte cadeau de {} € offerte. Écrivez sur la carte : <strong>{}</strong> — valable jusqu'au "
+        "<strong>{}</strong>.", montant, carte.numero, f"{carte.valable_jusqu_au:%d/%m/%Y}"))
+    return redirect("carte_cadeau", pk=carte.pk)
 
 
 @login_required

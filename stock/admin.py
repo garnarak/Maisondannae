@@ -199,10 +199,12 @@ class MouvementCarteInline(admin.TabularInline):
 
 @admin.register(CarteCadeau)
 class CarteCadeauAdmin(admin.ModelAdmin):
-    list_display = ["numero", "date", "montant_initial", "solde", "valable_jusqu_au", "vendeur", "paiement", "annulee_le"]
+    list_display = ["numero", "date", "montant_initial", "solde", "valable_jusqu_au", "vendeur", "paiement", "offerte",
+                    "annulee_le"]
+    list_filter = ["offerte"]
     search_fields = ["numero"]
     readonly_fields = ["numero", "date", "montant_initial", "solde", "vendeur", "paiement", "montant_especes",
-                       "annulee_le", "annulee_par"]
+                       "offerte", "motif", "annulee_le", "annulee_par"]
     inlines = [MouvementCarteInline]
 
     def has_add_permission(self, request):

@@ -300,6 +300,8 @@ class Vente(models.Model):
         "CarteCadeau", on_delete=models.PROTECT, null=True, blank=True, related_name="ventes",
     )
     montant_carte = models.DecimalField("payé en carte cadeau", max_digits=10, decimal_places=2, default=0)
+    # Part réglée avec une carte cadeau offerte : comptée comme une remise (ni chiffre d'affaires ni marge).
+    montant_offert = models.DecimalField("réglé en carte offerte", max_digits=10, decimal_places=2, default=0)
     # Compte qui a saisi la vente, pour la traçabilité. Une vente en ligne n'a pas de
     # vendeur (elle n'est attribuée à personne) mais garde la trace de qui l'a déclarée.
     saisie_par = models.ForeignKey(
@@ -320,11 +322,11 @@ class Vente(models.Model):
 
     @property
     def chiffre_affaires(self):
-        return self.prix_unitaire * self.quantite
+        return self.prix_unitaire * self.quantite - self.montant_offert
 
     @property
     def marge(self):
-        return (self.prix_unitaire - self.cout_unitaire) * self.quantite
+        return self.chiffre_affaires - self.cout_unitaire * self.quantite
 
     @property
     def montant_cb(self):
@@ -335,14 +337,17 @@ class Vente(models.Model):
     @property
     def libelle_paiement(self):
         """Mode de paiement en clair, carte cadeau comprise : « Carte cadeau + CB »…"""
-        if not self.montant_carte or self.paiement == self.Paiement.CARTE:
+        carte = "Carte offerte" if self.montant_offert else "Carte cadeau"
+        if not (self.montant_carte or self.montant_offert):
             return self.get_paiement_display()
+        if self.paiement == self.Paiement.CARTE:
+            return carte
         reste = {self.Paiement.ESPECES: "espèces", self.Paiement.CB: "CB", self.Paiement.MIXTE: "espèces + CB"}
-        return f"Carte cadeau + {reste.get(self.paiement, '?')}"
+        return f"{carte} + {reste.get(self.paiement, '?')}"
 
     @property
     def montant_remise(self):
-        return (self.prix_catalogue - self.prix_unitaire) * self.quantite
+        return (self.prix_catalogue - self.prix_unitaire) * self.quantite + self.montant_offert
 
 
 class Ajustement(models.Model):
@@ -469,8 +474,12 @@ class CarteCadeau(models.Model):
     vendeur = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="cartes_cadeaux_vendues",
     )
-    paiement = models.CharField(max_length=10, choices=Vente.Paiement.choices)
+    paiement = models.CharField(max_length=10, choices=Vente.Paiement.choices, blank=True)
     montant_especes = models.DecimalField("montant en espèces", max_digits=10, decimal_places=2, default=0)
+    # Carte offerte par un administrateur (concours, geste commercial…) : rien n'entre dans la caisse,
+    # et ce qu'elle règle est compté comme une remise.
+    offerte = models.BooleanField(default=False)
+    motif = models.CharField(max_length=200, blank=True)
     annulee_le = models.DateTimeField("annulée le", null=True, blank=True)
     annulee_par = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
@@ -486,7 +495,7 @@ class CarteCadeau(models.Model):
 
     @property
     def montant_cb(self):
-        return self.montant_initial - self.montant_especes
+        return Decimal(0) if self.offerte else self.montant_initial - self.montant_especes
 
     @property
     def expiree(self):

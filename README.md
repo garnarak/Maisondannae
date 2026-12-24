@@ -70,6 +70,9 @@ reste se paie en espèces et/ou par CB.
 L'argent d'une carte vendue entre dans la caisse sans être du chiffre d'affaires : celui-ci est compté
 quand la carte sert à acheter des articles (règle à faire confirmer par l'expert-comptable).
 
+Un administrateur peut aussi **offrir** une carte (motif obligatoire) : rien n'entre dans la caisse et ce
+qu'elle règle est compté comme une remise.
+
 ## Import / export Excel
 
 Dans **Administration → Import / export Excel** (administrateurs uniquement) :
