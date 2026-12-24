@@ -115,6 +115,24 @@ class CodesBarresTests(TestCase):
         self.assertEqual(len(r.context["pages"]), 2)
         self.assertRedirects(self.client.post(reverse("imprimer_etiquettes"), {f"n_{self.m_noir.pk}": 9999}), reverse("etiquettes"))
 
+    def test_selection_d_une_recherche_a_l_autre(self):
+        url = reverse("selection_etiquettes")
+        r = self.client.get(reverse("etiquettes"), {"q": "noir"})
+        self.assertContains(r, "89,00 €")  # colonne prix
+        self.assertContains(r, '<td data-label="Couleur">Noir</td>', html=False)
+        self.client.post(url, {"action": "ajouter", f"n_{self.m_noir.pk}": 2, "retour": "/etiquettes/?q=noir"})
+        self.client.post(url, {"action": "ajouter", f"n_{self.s_ecru.pk}": 1, f"n_{self.m_noir.pk}": 0})
+        r = self.client.get(reverse("etiquettes"), {"q": "zzz"})
+        self.assertContains(r, "Sélection à imprimer")
+        self.assertEqual({v.pk: v.nombre for v in r.context["selection"]}, {self.m_noir.pk: 2, self.s_ecru.pk: 1})
+        self.assertEqual(r.context["total_selection"], 3)
+        self.client.post(url, {"action": f"retirer_{self.m_noir.pk}"})
+        r = self.client.get(reverse("etiquettes"))
+        self.assertEqual([v.pk for v in r.context["selection"]], [self.s_ecru.pk])
+        r = self.client.post(url, {"action": "vider", "retour": "https://exemple.com/"})
+        self.assertRedirects(r, reverse("etiquettes"))  # pas de redirection vers un autre site
+        self.assertNotContains(self.client.get(reverse("etiquettes")), "Sélection à imprimer")
+
     def test_page_modele(self):
         self.client.force_login(self.admin)
         url = reverse("modele_edit", args=[self.modele.pk])

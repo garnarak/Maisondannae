@@ -242,6 +242,9 @@ def ajuster(request, pk):
     )
 
 
+SESSION_SELECTION = "etiquettes_selection"
+
+
 def _tri_variantes(variantes):
     return sorted(variantes, key=lambda v: (
         v.designation if not v.modele_id else v.modele.nom, ORDRE_TAILLES.get(v.taille, 99),
@@ -414,6 +417,16 @@ FORMATS_ETIQUETTES = {
 MAX_ETIQUETTES = 650
 
 
+def _nombres(donnees):
+    """{variante: nombre d'étiquettes} lu dans les champs « n_<id> » d'un formulaire."""
+    return {int(c[2:]): int(v) for c, v in donnees.items()
+            if c.startswith("n_") and c[2:].isdigit() and v.isdigit() and len(v) < 5}
+
+
+def _selection(request):
+    return {int(pk): n for pk, n in request.session.get(SESSION_SELECTION, {}).items() if n}
+
+
 @login_required
 def etiquettes(request):
     q = request.GET.get("q", "").strip()
@@ -439,10 +452,39 @@ def etiquettes(request):
     lignes = _tri_variantes(refs.select_related("modele", "couleur"))
     for r in lignes:
         r.nombre = nombres.get(r.pk, 0) if choix == "refs" else min(nombres.get(r.pk, 0), r.quantite)
+    selection = _selection(request)
+    choisies = _tri_variantes(Reference.objects.filter(pk__in=selection).select_related("modele", "couleur"))
+    for r in choisies:
+        r.nombre = selection[r.pk]
     return render(request, "stock/etiquettes.html", {
         "lignes": lignes, "q": q, "choix": choix, "formats": FORMATS_ETIQUETTES,
         "sans_code": en_stock.filter(code_barres__isnull=True).count(),
+        "selection": choisies, "total_selection": sum(r.nombre for r in choisies),
+        "retour": request.get_full_path(),
     })
+
+
+@login_required
+@require_POST
+def selection_etiquettes(request):
+    """Sélection d'étiquettes gardée d'une recherche à l'autre, pour tout imprimer en une fois :
+    « ajouter » les nombres saisis dans une liste de résultats, « retirer » une ligne, « vider »."""
+    selection = _selection(request)
+    action = request.POST.get("action", "")
+    if action == "ajouter":
+        ajout = {pk: n for pk, n in _nombres(request.POST).items() if n}
+        if ajout:
+            selection.update(ajout)
+            messages.success(request, f"{sum(ajout.values())} étiquette(s) ajoutée(s) à la sélection.")
+        else:
+            messages.warning(request, "Indiquez un nombre d'étiquettes sur au moins une ligne avant de l'ajouter.")
+    elif action.startswith("retirer_") and action[8:].isdigit():
+        selection.pop(int(action[8:]), None)
+    elif action == "vider":
+        selection = {}
+    request.session[SESSION_SELECTION] = {str(pk): n for pk, n in selection.items()}
+    retour = request.POST.get("retour", "")
+    return redirect(retour if retour.startswith(reverse("etiquettes")) else "etiquettes")
 
 
 @login_required
@@ -456,8 +498,7 @@ def codes_manquants(request):
 @login_required
 @require_POST
 def imprimer_etiquettes(request):
-    nombres = {int(c[2:]): int(v) for c, v in request.POST.items()
-               if c.startswith("n_") and c[2:].isdigit() and v.isdigit() and len(v) < 5 and int(v)}
+    nombres = {pk: n for pk, n in _nombres(request.POST).items() if n}
     total = sum(nombres.values())
     if not total or total > MAX_ETIQUETTES:
         messages.error(request, f"Trop d'étiquettes d'un coup ({total}) : {MAX_ETIQUETTES} au maximum." if total

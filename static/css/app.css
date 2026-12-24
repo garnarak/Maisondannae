@@ -382,3 +382,10 @@ table.arrivage input::placeholder { color: var(--muted); opacity: .75; font-styl
 .recap-arrivage .msg { margin: 16px 0; }
 .recap-arrivage .msg ul { margin: 8px 0 0; }
 .recap-arrivage details { margin: 12px 0 16px; }
+
+/* Étiquettes : sélection gardée d'une recherche à l'autre */
+.selection-etiquettes { margin-bottom: 32px; }
+.selection-etiquettes .reglages { border-color: var(--accent, #c2185b); }
+.selection-etiquettes .reglages h2 { flex-basis: 100%; margin: 0; }
+.aide-selection { margin: -8px 0 16px; font-size: .9rem; }
+button.lien { background: none; border: 0; padding: 0; color: var(--accent, #c2185b); text-decoration: underline; cursor: pointer; font: inherit; }

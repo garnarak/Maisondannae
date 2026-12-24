@@ -7,6 +7,14 @@ Les numéros suivent le principe `MAJEUR.MINEUR.CORRECTIF` :
 
 Le suffixe `-beta` indique une version de test.
 
+## 2.7.0 — 24/12/2026
+
+- Étiquettes : une **sélection** gardée d'une recherche à l'autre. On indique le nombre
+  d'étiquettes, « Ajouter à la sélection », recherche suivante, puis « Préparer la sélection »
+  imprime tout en une fois (lignes retirables une à une, « Vider la sélection »)
+- Étiquettes : colonnes **Couleur** et **Prix** dans les listes
+- Planche A4 : plus de page blanche entre deux planches à l'impression
+
 ## 2.6.0 — 23/12/2026
 
 - Nouvel écran **Stock → Arrivage** (administrateurs) : tout un réassort saisi dans un seul
