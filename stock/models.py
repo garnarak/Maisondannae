@@ -279,6 +279,7 @@ class Vente(models.Model):
         ESPECES = "especes", "Espèces"
         CB = "cb", "Carte bancaire"
         MIXTE = "mixte", "Espèces + CB"
+        CARTE = "carte", "Carte cadeau"
 
     # Mode de paiement des ventes en boutique (vide pour les ventes en ligne et les
     # ventes enregistrées avant la gestion de la caisse).
@@ -294,6 +295,11 @@ class Vente(models.Model):
         "CommandeShopify", on_delete=models.SET_NULL, null=True, blank=True, related_name="ventes",
     )
     ligne_shopify = models.CharField(max_length=40, blank=True)
+    # Part du total payée avec une carte cadeau (le reste : espèces, CB ou les deux, selon « paiement »).
+    carte_cadeau = models.ForeignKey(
+        "CarteCadeau", on_delete=models.PROTECT, null=True, blank=True, related_name="ventes",
+    )
+    montant_carte = models.DecimalField("payé en carte cadeau", max_digits=10, decimal_places=2, default=0)
     # Compte qui a saisi la vente, pour la traçabilité. Une vente en ligne n'a pas de
     # vendeur (elle n'est attribuée à personne) mais garde la trace de qui l'a déclarée.
     saisie_par = models.ForeignKey(
@@ -323,8 +329,16 @@ class Vente(models.Model):
     @property
     def montant_cb(self):
         if self.paiement in (self.Paiement.CB, self.Paiement.MIXTE):
-            return self.chiffre_affaires - self.montant_especes
+            return self.chiffre_affaires - self.montant_especes - self.montant_carte
         return Decimal(0)
+
+    @property
+    def libelle_paiement(self):
+        """Mode de paiement en clair, carte cadeau comprise : « Carte cadeau + CB »…"""
+        if not self.montant_carte or self.paiement == self.Paiement.CARTE:
+            return self.get_paiement_display()
+        reste = {self.Paiement.ESPECES: "espèces", self.Paiement.CB: "CB", self.Paiement.MIXTE: "espèces + CB"}
+        return f"Carte cadeau + {reste.get(self.paiement, '?')}"
 
     @property
     def montant_remise(self):
@@ -437,3 +451,69 @@ class EvenementShopify(models.Model):
         ordering = ["-date"]
         verbose_name = "échange avec Shopify"
         verbose_name_plural = "échanges avec Shopify"
+
+
+DUREE_CARTE_CADEAU_MOIS = 12
+
+
+class CarteCadeau(models.Model):
+    """Carte cadeau vendue en boutique, à montant libre, utilisable en plusieurs fois jusqu'à sa date
+    de fin. Son argent entre dans la caisse à la vente, mais le chiffre d'affaires n'est compté
+    qu'au moment où la cliente achète des articles avec."""
+
+    numero = models.CharField("numéro", max_length=20, unique=True)
+    date = models.DateTimeField("vendue le", default=timezone.now, db_index=True)
+    montant_initial = models.DecimalField("montant", max_digits=10, decimal_places=2)
+    solde = models.DecimalField(max_digits=10, decimal_places=2)
+    valable_jusqu_au = models.DateField("valable jusqu'au")
+    vendeur = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="cartes_cadeaux_vendues",
+    )
+    paiement = models.CharField(max_length=10, choices=Vente.Paiement.choices)
+    montant_especes = models.DecimalField("montant en espèces", max_digits=10, decimal_places=2, default=0)
+    annulee_le = models.DateTimeField("annulée le", null=True, blank=True)
+    annulee_par = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+    )
+
+    class Meta:
+        ordering = ["-date"]
+        verbose_name = "carte cadeau"
+        verbose_name_plural = "cartes cadeaux"
+
+    def __str__(self):
+        return self.numero
+
+    @property
+    def montant_cb(self):
+        return self.montant_initial - self.montant_especes
+
+    @property
+    def expiree(self):
+        return timezone.localdate() > self.valable_jusqu_au
+
+    @property
+    def etat(self):
+        if self.annulee_le:
+            return "Annulée"
+        if self.expiree:
+            return "Expirée"
+        if not self.solde:
+            return "Utilisée"
+        return "En cours"
+
+
+class MouvementCarte(models.Model):
+    """Utilisation d'une carte cadeau (montant positif, déduit du solde) ou remise sur la carte
+    après une vente annulée ou un article rendu (montant négatif)."""
+
+    carte = models.ForeignKey(CarteCadeau, on_delete=models.CASCADE, related_name="mouvements")
+    date = models.DateTimeField(default=timezone.now)
+    montant = models.DecimalField(max_digits=10, decimal_places=2)
+    solde_apres = models.DecimalField("solde après", max_digits=10, decimal_places=2)
+    utilisateur = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    panier = models.ForeignKey(Panier, on_delete=models.SET_NULL, null=True, blank=True)
+    libelle = models.CharField(max_length=200)
+
+    class Meta:
+        ordering = ["date", "pk"]

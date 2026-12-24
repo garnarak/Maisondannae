@@ -10,15 +10,19 @@
     <dt>Vente du</dt><dd>{{ vente.date|date:"d/m/Y à H:i" }}</dd>
     <dt>Vendeuse</dt><dd>{{ vente.vendeur.get_short_name|default:vente.vendeur.username|default:"—" }}</dd>
     <dt>Total</dt><dd><strong>{{ total|floatformat:"2g" }} €</strong></dd>
-    <dt>Paiement actuel</dt><dd>{% if especes and cb %}{{ especes|floatformat:"2g" }} € esp. + {{ cb|floatformat:"2g" }} € CB{% else %}{{ vente.get_paiement_display|default:"non renseigné" }}{% endif %}</dd>
+    {% if carte %}<dt>Payé en carte cadeau</dt><dd>{{ carte|floatformat:"2g" }} € <span class="muted">(ne change pas)</span></dd>{% endif %}
+    <dt>Paiement actuel</dt><dd>{% if carte and not a_corriger %}Carte cadeau{% elif especes and cb %}{{ especes|floatformat:"2g" }} € esp. + {{ cb|floatformat:"2g" }} € CB{% else %}{{ vente.get_paiement_display|default:"non renseigné" }}{% endif %}</dd>
   </dl>
   <p class="muted">La date, la vendeuse, l'article et le prix ne changent pas. La correction est enregistrée dans l'administration.</p>
   {% if erreur %}<div class="msg msg-error" role="alert">{{ erreur }}</div>{% endif %}
 
+{% if carte and not a_corriger %}
+  <p class="muted">Cette vente a été payée entièrement par carte cadeau : il n'y a rien à corriger.</p>
+{% else %}
   <form method="post">{% csrf_token %}
     <input type="hidden" name="next" value="{{ next }}">
     <div class="choix-paiement">
-      <button class="primary" name="paiement" value="especes">Espèces · {{ total|floatformat:"2g" }} €</button>
+      <button class="primary" name="paiement" value="especes">Espèces · {{ a_corriger|floatformat:"2g" }} €</button>
       <button class="primary" name="paiement" value="cb">Carte bancaire</button>
     </div>
   </form>
@@ -29,8 +33,9 @@
     <label>Montant payé en espèces (€)
       <input type="number" name="montant_especes" step="0.01" min="0.01" inputmode="decimal" required>
     </label>
-    <small class="muted">Le reste du total est payé par carte bancaire.</small>
+    <small class="muted">Le reste{% if carte %} (hors carte cadeau){% endif %} est payé par carte bancaire.</small>
     <button class="block" name="paiement" value="mixte">Valider espèces + CB</button>
   </form>
+{% endif %}
 </div>
 {% endblock %}

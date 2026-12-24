@@ -8,24 +8,6 @@
   <p class="total">Total : <strong>{{ total|floatformat:"2g" }} €</strong></p>
   {% if erreur %}<div class="msg msg-error" role="alert">{{ erreur }}</div>{% endif %}
 
-  <form method="post">{% csrf_token %}
-    <input type="hidden" name="jeton" value="{{ jeton }}">
-    <input type="hidden" name="total" value="{{ total|stringformat:'s' }}">
-    <div class="choix-paiement">
-      <button class="primary" name="paiement" value="especes">Espèces · {{ total|floatformat:"2g" }} €</button>
-      <button class="primary" name="paiement" value="cb">Carte bancaire</button>
-    </div>
-  </form>
-
-  <form method="post" class="mixte">{% csrf_token %}
-    <input type="hidden" name="jeton" value="{{ jeton }}">
-    <input type="hidden" name="total" value="{{ total|stringformat:'s' }}">
-    <h2>Espèces + carte bancaire</h2>
-    <label>Montant payé en espèces (€)
-      <input type="number" name="montant_especes" step="0.01" min="0.01" value="{{ montant_especes }}" inputmode="decimal" required>
-    </label>
-    <small class="muted">Le reste du total est payé par carte bancaire.</small>
-    <button class="block" name="paiement" value="mixte">Valider espèces + CB</button>
-  </form>
+  {% include "stock/_choix_paiement.html" %}
 </div>
 {% endblock %}

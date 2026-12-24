@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}Cartes cadeaux{% endblock %}
+{% block content %}
+<div class="entete-page">
+  <h1>Cartes cadeaux</h1>
+  <form method="get" class="recherche">
+    <input type="search" name="q" placeholder="Retrouver une carte : CC-0001" aria-label="Numéro de carte" autocomplete="off">
+  </form>
+</div>
+
+<div class="kpis">
+  <div class="kpi accent"><span>Cartes en cours</span><strong>{{ en_cours|length }}</strong></div>
+  <div class="kpi"><span>Reste à utiliser par les clientes</span><strong>{{ total_en_cours|floatformat:"2g" }} €</strong></div>
+</div>
+
+<section class="card narrow paiement">
+  <h2>Vendre une carte cadeau</h2>
+  {% if erreur %}<div class="msg msg-error" role="alert">{{ erreur }}</div>{% endif %}
+  <form method="post" class="vente-carte">{% csrf_token %}
+    <label>Montant de la carte (€)
+      <input type="number" name="montant" step="0.01" min="1" value="{{ donnees.montant }}" inputmode="decimal" required>
+    </label>
+    <p class="muted">Payée par la cliente :</p>
+    <div class="choix-paiement">
+      <button class="primary" name="paiement" value="especes">Espèces</button>
+      <button class="primary" name="paiement" value="cb">Carte bancaire</button>
+    </div>
+    <details class="mixte" {% if donnees.paiement == "mixte" %}open{% endif %}>
+      <summary>Espèces + carte bancaire</summary>
+      <label>Montant payé en espèces (€)
+        <input type="number" name="montant_especes" step="0.01" min="0.01" value="{{ donnees.montant_especes }}" inputmode="decimal">
+      </label>
+      <small class="muted">Le reste est payé par carte bancaire.</small>
+      <button class="block" name="paiement" value="mixte">Valider espèces + CB</button>
+    </details>
+  </form>
+  <p class="muted">L'outil donne le numéro de la carte et sa date de fin (1 an) : écrivez-les sur la carte avant de la remettre à la cliente.</p>
+</section>
+
+<h2>Cartes en cours</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Numéro</th><th>Vendue le</th><th class="num">Montant</th><th class="num">Solde</th><th>Valable jusqu'au</th></tr></thead>
+  <tbody>
+  {% for c in en_cours %}
+    <tr>
+      <td data-label="Numéro"><a href="{% url 'carte_cadeau' c.pk %}"><strong>{{ c.numero }}</strong></a></td>
+      <td data-label="Vendue le">{{ c.date|date:"d/m/Y" }}</td>
+      <td class="num" data-label="Montant">{{ c.montant_initial|floatformat:"2g" }} €</td>
+      <td class="num" data-label="Solde"><strong>{{ c.solde|floatformat:"2g" }} €</strong></td>
+      <td data-label="Valable jusqu'au">{{ c.valable_jusqu_au|date:"d/m/Y" }}</td>
+    </tr>
+  {% empty %}
+    <tr><td colspan="5" class="muted">Aucune carte en cours.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+{% if expirees %}
+<h2>Cartes expirées avec un reste</h2>
+<p class="muted">Elles ne peuvent plus être utilisées à la caisse.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Numéro</th><th>Vendue le</th><th class="num">Montant</th><th class="num">Reste non utilisé</th><th>Expirée le</th></tr></thead>
+  <tbody>
+  {% for c in expirees %}
+    <tr>
+      <td data-label="Numéro"><a href="{% url 'carte_cadeau' c.pk %}">{{ c.numero }}</a></td>
+      <td data-label="Vendue le">{{ c.date|date:"d/m/Y" }}</td>
+      <td class="num" data-label="Montant">{{ c.montant_initial|floatformat:"2g" }} €</td>
+      <td class="num" data-label="Reste">{{ c.solde|floatformat:"2g" }} €</td>
+      <td data-label="Expirée le">{{ c.valable_jusqu_au|date:"d/m/Y" }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+
+<h2>Dernières cartes vendues</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Numéro</th><th>Vendue le</th><th>Par</th><th class="num">Montant</th><th>Paiement</th><th>État</th></tr></thead>
+  <tbody>
+  {% for c in dernieres %}
+    <tr>
+      <td data-label="Numéro"><a href="{% url 'carte_cadeau' c.pk %}">{{ c.numero }}</a></td>
+      <td data-label="Vendue le">{{ c.date|date:"d/m/Y H:i" }}</td>
+      <td data-label="Par">{{ c.vendeur.get_short_name|default:c.vendeur.username|default:"—" }}</td>
+      <td class="num" data-label="Montant">{{ c.montant_initial|floatformat:"2g" }} €</td>
+      <td data-label="Paiement">{{ c.get_paiement_display }}</td>
+      <td data-label="État">{{ c.etat }}</td>
+    </tr>
+  {% empty %}
+    <tr><td colspan="6" class="muted">Aucune carte vendue pour l'instant.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

@@ -348,19 +348,19 @@ def exporter_ventes(debut, fin):
             v.reference.categorie.nom if v.reference.categorie else "", v.quantite,
             float(v.prix_catalogue), v.remise_pct or 0, float(v.prix_unitaire), float(v.chiffre_affaires),
             float(v.cout_unitaire * v.quantite), float(v.marge), v.get_canal_display(),
-            v.get_paiement_display() if v.paiement else "", float(v.montant_especes), float(v.montant_cb),
+            v.libelle_paiement if v.paiement else "", float(v.montant_especes), float(v.montant_cb), float(v.montant_carte),
             (v.vendeur.get_short_name() or v.vendeur.username) if v.vendeur else "",
             (v.saisie_par.get_short_name() or v.saisie_par.username) if v.saisie_par else "",
             v.panier_id or "",
         ])
     colonnes = ["DATE", "HEURE", "RÉFÉRENCE", "TAILLE", "COULEUR", "CATÉGORIE", "QUANTITÉ", "PRIX INITIAL", "SOLDE (%)",
                 "PRIX UNITAIRE", "TOTAL", "COÛT D'ACHAT", "MARGE", "CANAL", "PAIEMENT", "ESPÈCES", "CB",
-                "VENDEUR", "SAISIE PAR", "PANIER"]
-    classeur = _classeur("Ventes", colonnes, lignes, [12, 8, 40, 8, 12, 20, 10, 13, 10, 14, 12, 14, 12, 11, 15, 11, 11, 14, 14, 9])
+                "CARTE CADEAU", "VENDEUR", "SAISIE PAR", "PANIER"]
+    classeur = _classeur("Ventes", colonnes, lignes, [12, 8, 40, 8, 12, 20, 10, 13, 10, 14, 12, 14, 12, 11, 15, 11, 11, 13, 14, 14, 9])
     feuille = classeur.active
     for cellule in feuille["A"][1:]:
         cellule.number_format = "DD/MM/YYYY"
-    for colonne in "HJKLMPQ":
+    for colonne in "HJKLMPQR":
         for cellule in feuille[colonne][1:]:
             cellule.number_format = '#,##0.00 "€"'
     return classeur

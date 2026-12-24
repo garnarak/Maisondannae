@@ -1,0 +1,55 @@
+{% comment %}
+Choix du paiement en boutique, carte cadeau comprise. Variables : total, champs (champs cachés de
+l'écran : [(nom, valeur)]), carte, montant_carte, reste, sans_carte (lien pour ne pas utiliser la carte).
+{% endcomment %}
+{% if carte %}
+  <div class="msg msg-success carte-utilisee">
+    Carte cadeau <strong>{{ carte.numero }}</strong> : <strong>{{ montant_carte|floatformat:"2g" }} €</strong> déduits
+    (solde {{ carte.solde|floatformat:"2g" }} €, il restera {{ solde_apres|floatformat:"2g" }} € sur la carte).
+    <a href="{{ sans_carte }}">Ne pas utiliser la carte</a>
+  </div>
+  <p class="total">Reste à payer : <strong>{{ reste|floatformat:"2g" }} €</strong></p>
+{% endif %}
+
+{% if carte and not reste %}
+  <form method="post">{% csrf_token %}
+    {% for nom, valeur in champs %}<input type="hidden" name="{{ nom }}" value="{{ valeur }}">{% endfor %}
+    <input type="hidden" name="carte" value="{{ carte.numero }}">
+    <input type="hidden" name="montant_carte" value="{{ montant_carte|stringformat:'s' }}">
+    <button class="primary block" name="paiement" value="carte">Valider : payé par carte cadeau</button>
+  </form>
+{% else %}
+  <form method="post">{% csrf_token %}
+    {% for nom, valeur in champs %}<input type="hidden" name="{{ nom }}" value="{{ valeur }}">{% endfor %}
+    {% if carte %}<input type="hidden" name="carte" value="{{ carte.numero }}">
+    <input type="hidden" name="montant_carte" value="{{ montant_carte|stringformat:'s' }}">{% endif %}
+    <div class="choix-paiement">
+      <button class="primary" name="paiement" value="especes">Espèces · {{ reste|floatformat:"2g" }} €</button>
+      <button class="primary" name="paiement" value="cb">Carte bancaire</button>
+    </div>
+  </form>
+
+  <form method="post" class="mixte">{% csrf_token %}
+    {% for nom, valeur in champs %}<input type="hidden" name="{{ nom }}" value="{{ valeur }}">{% endfor %}
+    {% if carte %}<input type="hidden" name="carte" value="{{ carte.numero }}">
+    <input type="hidden" name="montant_carte" value="{{ montant_carte|stringformat:'s' }}">{% endif %}
+    <h2>Espèces + carte bancaire</h2>
+    <label>Montant payé en espèces (€)
+      <input type="number" name="montant_especes" step="0.01" min="0.01" value="{{ montant_especes }}" inputmode="decimal" required>
+    </label>
+    <small class="muted">Le reste{% if carte %} à payer{% else %} du total{% endif %} est payé par carte bancaire.</small>
+    <button class="block" name="paiement" value="mixte">Valider espèces + CB</button>
+  </form>
+{% endif %}
+
+{% if not carte %}
+  <form method="post" class="mixte carte-cadeau">{% csrf_token %}
+    {% for nom, valeur in champs %}<input type="hidden" name="{{ nom }}" value="{{ valeur }}">{% endfor %}
+    <h2>Carte cadeau</h2>
+    <label>Numéro écrit sur la carte
+      <input type="text" name="carte" placeholder="CC-0001" autocomplete="off" autocapitalize="characters" required>
+    </label>
+    <small class="muted">L'outil déduit tout ce qu'il peut du solde de la carte. Le reste se paie ensuite en espèces ou par CB.</small>
+    <button class="block" name="action" value="carte">Utiliser la carte cadeau</button>
+  </form>
+{% endif %}

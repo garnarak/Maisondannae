@@ -7,6 +7,22 @@ Les numéros suivent le principe `MAJEUR.MINEUR.CORRECTIF` :
 
 Le suffixe `-beta` indique une version de test.
 
+## 2.8.0 — 24/12/2026
+
+- **Cartes cadeaux** (en boutique) : nouvel écran « Cartes cadeaux » pour toutes les vendeuses
+  - Vente à montant libre, payée en espèces, par CB ou les deux. L'outil donne le numéro
+    (CC-0001, CC-0002…) et la date de fin (1 an), à écrire sur la carte
+  - Paiement d'un panier ou d'une vente avec une carte : l'outil déduit ce qu'il peut du solde,
+    le reste se paie en espèces et/ou par CB. Le solde restant est gardé pour la prochaine fois
+  - Carte inconnue, expirée, annulée ou vide refusée avec un message clair
+  - Vente annulée ou article rendu : le montant revient sur la carte
+  - Fiche de chaque carte (solde, utilisations), liste des cartes en cours et total restant à utiliser
+  - Un administrateur peut annuler une carte vendue par erreur, tant qu'elle n'a pas servi
+- Chiffres : l'argent d'une carte vendue compte dans la caisse, pas dans le chiffre d'affaires ni
+  la marge. Le chiffre d'affaires est compté quand la cliente achète des articles avec la carte.
+  Page Caisse : colonnes « Cartes cadeaux vendues » et « Payé en cartes cadeaux »
+- Export Excel des ventes : colonne « CARTE CADEAU »
+
 ## 2.7.0 — 24/12/2026
 
 - Étiquettes : une **sélection** gardée d'une recherche à l'autre. On indique le nombre

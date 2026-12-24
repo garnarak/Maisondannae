@@ -27,7 +27,7 @@
 <h2>Suivi des espèces par mois</h2>
 <div class="table-wrap">
 <table>
-  <thead><tr><th>Mois</th><th class="num">Encaissé en espèces</th><th class="num">Encaissé par CB</th><th class="num">Espèces récupérées</th></tr></thead>
+  <thead><tr><th>Mois</th><th class="num">Encaissé en espèces</th><th class="num">Encaissé par CB</th><th class="num">Espèces récupérées</th><th class="num">Cartes cadeaux vendues</th><th class="num">Payé en cartes cadeaux</th></tr></thead>
   <tbody>
   {% for m in suivi %}
     <tr>
@@ -35,14 +35,18 @@
       <td class="num" data-label="Espèces">{{ m.especes|floatformat:"2g" }} €</td>
       <td class="num" data-label="CB">{{ m.cb|floatformat:"2g" }} €</td>
       <td class="num" data-label="Récupéré">{{ m.recupere|floatformat:"2g" }} €</td>
+      <td class="num" data-label="Cartes vendues">{{ m.cartes_vendues|floatformat:"2g" }} €</td>
+      <td class="num" data-label="Payé en cartes">{{ m.carte_utilisee|floatformat:"2g" }} €</td>
     </tr>
   {% empty %}
-    <tr><td colspan="4" class="muted">Aucune donnée pour l'instant.</td></tr>
+    <tr><td colspan="6" class="muted">Aucune donnée pour l'instant.</td></tr>
   {% endfor %}
   </tbody>
 </table>
 </div>
-<p class="muted">Ventes en boutique uniquement. Les ventes enregistrées avant la gestion de la caisse n'ont pas de mode de paiement et ne sont comptées dans aucune des deux colonnes.</p>
+<p class="muted">Ventes en boutique uniquement. Les ventes enregistrées avant la gestion de la caisse n'ont pas de mode de paiement et ne sont comptées dans aucune des deux colonnes.
+  Les espèces et la CB comprennent l'argent des cartes cadeaux vendues. Un achat payé avec une carte cadeau n'apporte rien
+  dans la caisse : il apparaît dans la dernière colonne.</p>
 
 <h2>Historique des récupérations</h2>
 <div class="table-wrap">
